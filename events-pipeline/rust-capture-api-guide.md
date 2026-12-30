@@ -21,9 +21,11 @@ All endpoints accept POST requests and return the same response format:
 ## Authentication
 
 Capture authenticates against Helpin's token registry before decoding the body.
-Supply a registered credential using `?api_key=...`, `?token=...`, or the
-`x-auth-token` header. The header overrides the query token; a nonempty token
-wins over `api_key`. Historical `p_*` query parameters are also accepted.
+Send server events over HTTPS with the server event key in the `x-auth-token`
+header. Newly issued server event keys require this header. Keep them out of
+URLs, bodies and logs. Capture confirms each server batch with the API. Browser
+events can use the public widget key in `?api_key=...` or `?token=...`. The
+header overrides query values. Historical `p_*` query parameters are also accepted.
 
 `Authorization: Bearer ...` and a body-only `api_key` do **not** authenticate this
 handler. A request credential overrides the payload's `api_key` for every event.

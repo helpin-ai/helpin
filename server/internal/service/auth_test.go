@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/helpin-ai/helpin/server/internal/auth"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
@@ -970,6 +971,34 @@ func TestUpdateProfile(t *testing.T) {
 // ----- RefreshToken Tests --------------------------------------------------
 
 func TestRefreshToken(t *testing.T) {
+	t.Run("preserves authentication time on both tokens", func(t *testing.T) {
+		svc, repo := newAuthService(t)
+		ctx := t.Context()
+		resp, err := svc.Signup(ctx, model.SignupRequest{Email: "recent@example.com", Password: "password123", FullName: "Recent"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		user, err := repo.GetByEmail(ctx, resp.User.Email)
+		if err != nil || user == nil {
+			t.Fatal("missing user")
+		}
+		when := jwt.NewNumericDate(time.Now().Add(-time.Hour))
+		_, refresh, err := issueUserSession(svc.jwtManager, user, false, true, auth.WithOriginalAuthTime(when))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := svc.RefreshToken(ctx, refresh)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, raw := range []string{got.AccessToken, got.RefreshToken} {
+			claims, err := svc.jwtManager.ValidateToken(raw)
+			if err != nil || claims.AuthTime == nil || claims.AuthTime.Unix() != when.Unix() {
+				t.Fatal("refresh reset the sign-in deadline")
+			}
+		}
+	})
+
 	t.Run("success", func(t *testing.T) {
 		svc, _ := newAuthService(t)
 		ctx := context.Background()

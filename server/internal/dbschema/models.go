@@ -141,6 +141,7 @@ func AutoMigrationModels() []any {
 		&model.SupportTeammateStatusOverride{},
 		&model.SupportCannedResponse{},
 		&model.SupportWidgetInstallation{},
+		&model.CredentialProtection{},
 		// WorkspaceEventProjectAlias is owned by versioned migration
 		// 202608240001, including its overlapping single-column and
 		// composite uniqueness constraints. GORM cannot safely reconcile

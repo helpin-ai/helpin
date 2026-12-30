@@ -1071,64 +1071,44 @@ func (s *SupportInboxService) RegenerateWidgetKey(ctx context.Context, workspace
 		return nil, nil, fmt.Errorf("generate secret key: %w", err)
 	}
 
-	if err := s.installationRepo.RegenerateKeys(ctx, inst.ID, newWidgetKey, newSecretKey, actorUserID); err != nil {
+	if _, err := s.installationRepo.RotateWidgetCredential(ctx, workspaceID, actorUserID, "public", newSecretKey, newWidgetKey, false); err != nil {
 		return nil, nil, err
 	}
 
-	inst.WidgetKey = newWidgetKey
-	inst.SecretKey = newSecretKey
+	inst, err = s.installationRepo.GetByWorkspace(ctx, workspaceID)
+	if err != nil || inst == nil {
+		return nil, nil, errors.New("widget installation unavailable")
+	}
 
 	settings := parseSettings(inst.Settings)
+	s.credentialChanged(ctx, workspaceID, actorUserID, inst.ID, "Widget key and signing secret replaced")
 	slog.InfoContext(ctx, "regenerated support widget keys", "workspace_id", workspaceID, "installation_id", inst.ID)
 	return inst, &settings, nil
 }
 
-// RevealWidgetSecret returns the current identity signing secret for an
-// administrator and records the access. The secret is never logged.
-func (s *SupportInboxService) RevealWidgetSecret(ctx context.Context, workspaceID, actorUserID string) (string, error) {
-	if strings.TrimSpace(actorUserID) == "" {
-		return "", fmt.Errorf("an authenticated administrator is required")
+// RotateWidgetCredential returns a newly generated signing or event key once.
+func (s *SupportInboxService) RotateWidgetCredential(ctx context.Context, workspaceID, actor, kind string, overlap bool) (*model.RotateWidgetSecretResponse, error) {
+	if kind != "signing" && kind != "events" {
+		return nil, errors.New("invalid credential kind")
 	}
-	inst, err := s.installationRepo.GetByWorkspace(ctx, workspaceID)
+	secret, err := generateSecureToken(32)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	if inst == nil || strings.TrimSpace(inst.SecretKey) == "" {
-		return "", fmt.Errorf("no signing secret found for this workspace")
+	if kind == "events" {
+		secret = "hev_" + secret
 	}
-	if err := s.installationRepo.RecordSecretReveal(ctx, inst, actorUserID); err != nil {
-		return "", err
-	}
-	slog.InfoContext(ctx, "revealed support widget signing secret",
-		"workspace_id", workspaceID,
-		"installation_id", inst.ID,
-		"actor_user_id", actorUserID,
-	)
-	return inst.SecretKey, nil
-}
-
-// RotateWidgetSecret rotates the S2S/signing secret without changing the public widget key.
-func (s *SupportInboxService) RotateWidgetSecret(ctx context.Context, workspaceID, actorUserID string) (string, error) {
-	inst, err := s.installationRepo.GetByWorkspace(ctx, workspaceID)
+	until, err := s.installationRepo.RotateWidgetCredential(ctx, workspaceID, actor, kind, secret, "", overlap)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	if inst == nil {
-		return "", fmt.Errorf("no widget installation found for this workspace")
+	title := "Widget signing secret changed"
+	if kind == "events" {
+		title = "Server event key changed"
 	}
-	secretKey, err := generateSecureToken(32)
-	if err != nil {
-		return "", fmt.Errorf("generate secret key: %w", err)
-	}
-	if err := s.installationRepo.RotateSecret(ctx, inst.ID, secretKey, actorUserID); err != nil {
-		return "", err
-	}
-	slog.InfoContext(ctx, "rotated support widget server/signing secret",
-		"workspace_id", workspaceID,
-		"installation_id", inst.ID,
-		"actor_user_id", actorUserID,
-	)
-	return secretKey, nil
+	s.credentialChanged(ctx, workspaceID, actor, workspaceID, title)
+	slog.InfoContext(ctx, "rotated widget credential", "workspace_id", workspaceID, "actor_user_id", actor, "kind", kind, "previous_valid_until", until)
+	return &model.RotateWidgetSecretResponse{SecretKey: secret, RotatedAt: time.Now().UTC().Format(time.RFC3339), PreviousValidUntil: until}, nil
 }
 
 // SeedWorkspaceDefaults creates default support inbox data for a new workspace.

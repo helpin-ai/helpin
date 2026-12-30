@@ -362,3 +362,14 @@ func TestClaimsRevokedBy(t *testing.T) {
 		})
 	}
 }
+
+func TestSessionTokenRequiresExpiry(t *testing.T) {
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, Claims{UserID: testUserID, TokenUse: TokenUseAccess})
+	raw, err := token.SignedString([]byte(testSecret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewJWTManager(testSecret).ValidateToken(raw); err == nil {
+		t.Fatal("missing expiry accepted")
+	}
+}

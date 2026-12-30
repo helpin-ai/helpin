@@ -166,7 +166,7 @@ func TestWebhookEndpointManagement(t *testing.T) {
 	if stored.Enabled || strings.Contains(stored.EncryptedSecret, secret) {
 		t.Fatalf("stored endpoint: enabled=%v secret stored in plain text=%v", stored.Enabled, strings.Contains(stored.EncryptedSecret, secret))
 	}
-	rotated, err := f.service.RotateSecret(ctx, f.workspaceID, endpoint.ID)
+	rotated, err := f.service.RotateSecret(ctx, f.workspaceID, endpoint.ID, f.userID)
 	if err != nil || rotated.Secret == secret {
 		t.Fatalf("rotate: %v", err)
 	}
@@ -183,10 +183,10 @@ func TestWebhookEndpointManagement(t *testing.T) {
 	if _, err := f.service.CreateEndpoint(ctx, f.workspaceID, f.userID, model.WebhookEndpointRequest{URL: f.server.URL}); !errors.Is(err, ErrWebhookInvalid) {
 		t.Fatalf("endpoint limit not enforced: %v", err)
 	}
-	if err := f.service.DeleteEndpoint(ctx, f.workspaceID, endpoint.ID); err != nil {
+	if err := f.service.DeleteEndpoint(ctx, f.workspaceID, endpoint.ID, "actor"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.service.DeleteEndpoint(ctx, f.workspaceID, endpoint.ID); !errors.Is(err, repository.ErrWebhookEndpointNotFound) {
+	if err := f.service.DeleteEndpoint(ctx, f.workspaceID, endpoint.ID, "actor"); !errors.Is(err, repository.ErrWebhookEndpointNotFound) {
 		t.Fatalf("second delete: %v", err)
 	}
 }
@@ -305,7 +305,7 @@ func TestWebhookDeliveryRetriesAndDisables(t *testing.T) {
 	}
 	// Turning it back on clears the failure history; redelivery keeps the event ID.
 	enabled := true
-	if _, err := f.service.UpdateEndpoint(ctx, f.workspaceID, endpoint.ID, model.WebhookEndpointRequest{URL: endpoint.URL, Enabled: &enabled}); err != nil {
+	if _, err := f.service.UpdateEndpoint(ctx, f.workspaceID, endpoint.ID, "actor", model.WebhookEndpointRequest{URL: endpoint.URL, Enabled: &enabled}); err != nil {
 		t.Fatal(err)
 	}
 	if got := mustWebhookEndpoint(t, f, endpoint.ID); !got.Enabled || got.DisabledReason != "" || got.FailureCount != 0 || got.FailingSince != nil {
@@ -370,7 +370,7 @@ func TestWebhookAutoDisableAfterRepeatedFailures(t *testing.T) {
 	}
 	// Re-enabling starts a new failure window even if requests still fail.
 	enabled := true
-	if _, err := f.service.UpdateEndpoint(ctx, f.workspaceID, endpoint.ID, model.WebhookEndpointRequest{URL: endpoint.URL, Enabled: &enabled}); err != nil {
+	if _, err := f.service.UpdateEndpoint(ctx, f.workspaceID, endpoint.ID, "actor", model.WebhookEndpointRequest{URL: endpoint.URL, Enabled: &enabled}); err != nil {
 		t.Fatal(err)
 	}
 	for range webhookDisableAfterFailures {
@@ -444,10 +444,10 @@ func TestWebhookTestEventAndInboxFilter(t *testing.T) {
 	// After the inbox is archived the webhook can still be edited.
 	mustExec(t, f.db, `UPDATE support_mailboxes SET active = 0 WHERE id = ?`, mailbox)
 	off := false
-	if _, err := f.service.UpdateEndpoint(ctx, f.workspaceID, endpoint.ID, model.WebhookEndpointRequest{URL: endpoint.URL, MailboxIDs: []string{mailbox}, Enabled: &off}); err != nil {
+	if _, err := f.service.UpdateEndpoint(ctx, f.workspaceID, endpoint.ID, "actor", model.WebhookEndpointRequest{URL: endpoint.URL, MailboxIDs: []string{mailbox}, Enabled: &off}); err != nil {
 		t.Fatalf("turning off a webhook for an archived inbox: %v", err)
 	}
-	if _, err := f.service.UpdateEndpoint(ctx, f.workspaceID, endpoint.ID, model.WebhookEndpointRequest{URL: endpoint.URL, MailboxIDs: []string{uuid.NewString()}}); !errors.Is(err, ErrWebhookInvalid) {
+	if _, err := f.service.UpdateEndpoint(ctx, f.workspaceID, endpoint.ID, "actor", model.WebhookEndpointRequest{URL: endpoint.URL, MailboxIDs: []string{uuid.NewString()}}); !errors.Is(err, ErrWebhookInvalid) {
 		t.Fatalf("an unknown inbox was accepted: %v", err)
 	}
 }

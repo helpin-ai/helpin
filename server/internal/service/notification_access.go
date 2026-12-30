@@ -51,7 +51,7 @@ func (p *NotificationAccessPolicy) CanReceive(ctx context.Context, userID string
 		module = model.ModuleCRM
 	case "doc", "document":
 		module = model.ModuleDocs
-	case emailHealthEntity, archivedForwardingEntity:
+	case emailHealthEntity, archivedForwardingEntity, "support_credential":
 		module = model.ModuleSupport
 		if (actor.Role != model.RoleAdmin && actor.Role != model.RoleOwner) || !p.authz.Can(actor, authorization.PermSupportAdmin) {
 			return false, nil

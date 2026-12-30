@@ -28,6 +28,12 @@ Configure `server/.env` using the comments in the example file. At minimum, set 
 database connection and authentication secrets, and configure the infrastructure
 URLs for the services you run. Keep real credentials out of version control.
 
+Generate independent values for `JWT_SECRET`, `WIDGET_SECRET_ENCRYPTION_KEY`,
+`WIDGET_OTP_SECRET`, `WEBHOOK_ENCRYPTION_KEY` and `TOTP_ENCRYPTION_KEY`.
+Use a fresh `openssl rand -hex 32` for each one. The event pipeline additionally
+needs `EVENTS_INTERNAL_API_SECRET` on capture and the API. Keep the encryption
+keys stable across restarts. See [upgrading an existing database](community/development.md#upgrading-an-existing-database).
+
 Start the local infrastructure:
 
 ```bash
@@ -71,6 +77,23 @@ The [justfile](../justfile) provides shortcuts, including `just dev-full` for th
 API, frontend, and worker. Its backend shortcut requires Air. These commands
 use the default Community build; use `just backend-ee`, `just worker-ee`, and
 `just frontend-ee` when intentionally developing the Enterprise edition.
+
+For an Enterprise build, initialize credential protection once per database,
+including a fresh install. Stop all writers and older services, back up the
+database and its matching keys, then apply and validate schema migrations.
+From `server/`, run these commands with the API configuration:
+
+```bash
+go run -tags ee ./cmd/api check-credentials
+go run -tags ee ./cmd/api protect-credentials
+go run -tags ee ./cmd/api check-credentials
+```
+
+Stop on any error. The first check runs the conversion under table locks and
+rolls it back. The second command commits it. The last check validates the
+protected rows. Enterprise startup refuses to serve an uninitialized database.
+Use a restored copy for rehearsals. Earlier binaries require the earlier
+database and its matching keys.
 
 ## Validate changes
 

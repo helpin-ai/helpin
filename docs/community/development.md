@@ -72,6 +72,51 @@ unused loopback ports and uniquely named Compose projects. They do not use your
 installation's configuration or volumes. Failed runs print service state, then
 remove their own resources. They do not upload raw logs or credential-bearing traces.
 
+### Upgrading an existing database
+
+Back up the database and the matching secrets separately. Test the restore
+before upgrading. Use matching versions of the API, worker, migration binary,
+and event capture service. Stop the old API and capture processes first.
+The previous release expects plaintext widget keys and cannot read the new
+format.
+
+The Community installer generates missing keys and preserves existing values.
+For a source installation, follow [local development](../development.md).
+Preserve dedicated MFA and webhook keys that are already in use. If either
+feature previously used the CRM key, keep that original key available for
+the first start and provision independent new keys for those features.
+
+On Community, run migrations, then start one API instance. It protects widget keys
+and historical event aliases, and re-encrypts MFA and webhook data in one
+transaction. Startup stops if decryption fails or the stored key checks do
+not match. Restore the correct configuration before retrying. Never delete
+the key checks or replace an encryption key without re-encrypting the data.
+
+Verify an MFA sign-in, a signed widget identity, webhook delivery, and event
+ingestion if enabled. Visitors with a pending email code need a new code.
+Follow [credential rotation](widget-identity.md#generate-and-rotate-credentials)
+for legacy shared keys. Protect old backups and historical analytics records
+until their retention periods expire. To revert after the first successful
+migration, restore the matching pre-upgrade backup and keys with the old
+release before resuming writes.
+
+### Rotate data encryption keys
+
+After the first successful upgrade, back up the database and keys, drain
+traffic and stop all writers. In a one-off API process, supply the intended
+new values through the normal environment. Also inject the three current keys
+as `PREVIOUS_WIDGET_SECRET_ENCRYPTION_KEY`, `PREVIOUS_TOTP_ENCRYPTION_KEY`
+and `PREVIOUS_WEBHOOK_ENCRYPTION_KEY`. For an unchanged key, supply its
+current value in both places. Run the server binary with the single argument
+`rewrap-credentials`. It checks the old keys, re-encrypts the stored data in
+one transaction, updates the checks and exits without serving requests.
+
+After success, start the API with the new config only and verify readiness
+before resuming traffic. Keep previous keys out of running services and
+retain them securely for the backups that require them. On failure, verify
+the original config and database state before retrying. Re-encryption preserves
+customer credentials. If a signing secret itself leaked, replace it too.
+
 ## CI ownership
 
 - Main CI selects jobs through `scripts/ci/checks.py`. Mobile includes frontend

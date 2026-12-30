@@ -39,11 +39,13 @@ just events-status
 ```
 
 Follow it with `just events-logs` and stop it with `just events-down`. The
-startup command reads active widget credentials from Helpin's protected
+startup command reads public widget identifiers and event key fingerprints from Helpin's protected
 `/api/internal/widget-tokens` endpoint and prints the HTTPS event-lab URL for
 the selected workspace. Set `HELPIN_EVENT_TEST_WORKSPACE_ID` when the registry
 contains more than one workspace. The local API and event stack must use the
-same `INTERNAL_API_SECRET`. Caddy exposes the lab and event API through the DNS
+same `EVENTS_INTERNAL_API_SECRET`. For the server smoke test, set
+`HELPIN_EVENT_TEST_SERVER_KEY` in the local, ignored `.env.events` file to
+a disposable event key generated under Chat widget settings. Caddy exposes the lab and event API through the DNS
 names in `HELPIN_EVENT_API_HOST` and `HELPIN_EVENT_LAB_HOST` (defaults
 `helpin-dev.localhost` and `helpin-dev-fe.localhost`, also listed in
 `local/tokens.json`); set them to your own domain for public TLS. The underlying local service ports are not intended to be
@@ -98,8 +100,11 @@ query this table synchronously.
 - Failed, buffered, replayed, and successful paths preserve the authorized
   project and identity provenance.
 - Delivery is retry-safe and downstream storage is idempotent.
-- A stale token-registry refresh retains the last valid set rather than
-  accepting unknown credentials.
+- Capture checks each server batch and signed browser identity against
+  the API. If verification is unavailable, the batch fails. Readiness requires
+  a successful registry fetch. An empty registry clears all entries and counts
+  as a successful fetch. After 60 seconds of failed refreshes, capture drops
+  cached entries and reports unready until a refresh succeeds.
 - Shutdown drains in-flight work and exposes health/readiness state.
 
 ## Development and tests

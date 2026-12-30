@@ -40,7 +40,13 @@ function health(webhook: WebhookEndpoint): { text: string; tone: 'muted' | 'warn
 
 const TONE_CLASS = { muted: 'text-muted-foreground', warning: 'text-amber-700 dark:text-amber-300', error: 'text-destructive' }
 
-export function SupportWebhooks({ workspaceId, editable }: { workspaceId: string; editable: boolean }) {
+type WebhookProps = { workspaceId: string; editable: boolean }
+
+export function SupportWebhooks(props: WebhookProps) {
+  return <WorkspaceWebhooks key={props.workspaceId + String(props.editable)} {...props} />
+}
+
+function WorkspaceWebhooks({ workspaceId, editable }: WebhookProps) {
   const { data: webhooks, isLoading, error } = useSupportWebhooks(workspaceId)
   const { data: scopes } = useInboxScopes(workspaceId)
   const createWebhook = useCreateWebhook(workspaceId)
@@ -69,6 +75,7 @@ export function SupportWebhooks({ workspaceId, editable }: { workspaceId: string
       } else {
         const created = await createWebhook.mutateAsync(input)
         setSecret(created.secret)
+        createWebhook.reset()
       }
       return true
     } catch {
@@ -96,6 +103,7 @@ export function SupportWebhooks({ workspaceId, editable }: { workspaceId: string
     try {
       const rotated = await rotateSecret.mutateAsync(webhook.id)
       setSecret(rotated.secret)
+      rotateSecret.reset()
     } catch {
       // The mutation shows the error.
     }
@@ -191,7 +199,7 @@ export function SupportWebhooks({ workspaceId, editable }: { workspaceId: string
         saving={createWebhook.isPending || updateWebhook.isPending}
         onSave={save}
       />
-      <WebhookSecretDialog secret={secret} onClose={() => setSecret(null)} />
+      {editable && secret && <WebhookSecretDialog secret={secret} onClose={() => setSecret(null)} />}
       <WebhookDeliveriesDialog workspaceId={workspaceId} webhook={deliveriesFor} editable={editable} onClose={() => setDeliveriesFor(null)} />
     </div>
   )

@@ -417,7 +417,7 @@ fi
     ./target/release/nats-bootstrap
 )
 
-python3 -m http.server --bind 127.0.0.1 --directory "$fixture_dir" 18080 \
+python3 "$fixture_dir/../token_server.py" "$fixture_dir" \
   >"$run_dir/token.log" 2>&1 &
 token_pid=$!
 wait_http "token fixture" http://127.0.0.1:18080/tokens.json
@@ -478,7 +478,7 @@ for ordinal in $(seq 0 $((capture_replicas - 1))); do
       NATS_CLIENT_KEY_FILE="$E2E_NATS_TLS_DIR/client.key" \
       PRINT_SINK="$print_sink" \
       NETWORK_ENRICHMENT_ENABLED="$network_enrichment" \
-      HTTP_TOKENS_URL=http://127.0.0.1:18080/tokens.json \
+      EVENTS_INTERNAL_API_SECRET=fixture-capture HTTP_TOKENS_URL=http://127.0.0.1:18080/tokens.json \
       FALLBACK_DIR="$run_dir/fallback-$ordinal" \
       FALLBACK_MAX_SEGMENT_AGE_SECS=5 \
       ARCHIVE_SPILL_DIR="$run_dir/archive-spill-$ordinal" \

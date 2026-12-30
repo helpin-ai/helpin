@@ -8,7 +8,7 @@ import (
 func setRequiredConfigEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("DATABASE_URL", "postgres://example")
-	t.Setenv("JWT_SECRET", "secret")
+	t.Setenv("JWT_SECRET", "unit-test-only-0123456789-abcdefghijk")
 }
 
 func TestLoadDefaultsCommandRouterToOpenRouterGPT6Luna(t *testing.T) {
