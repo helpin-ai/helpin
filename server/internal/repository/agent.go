@@ -86,6 +86,17 @@ func (r *AgentRepository) ListByIDs(ctx context.Context, workspaceID string, ids
 	return agents, nil
 }
 
+// ListSystemPresetIDs skips team access and token totals during duplicate detection.
+func (r *AgentRepository) ListSystemPresetIDs(ctx context.Context, workspaceID string) ([]model.Agent, error) {
+	var agents []model.Agent
+	if err := r.db.WithContext(ctx).Select("id", "preset_key").
+		Where("workspace_id = ? AND is_system = ?", workspaceID, true).
+		Find(&agents).Error; err != nil {
+		return nil, fmt.Errorf("list system preset IDs: %w", err)
+	}
+	return agents, nil
+}
+
 // GetSystemByPreset returns the first system agent for a preset within a workspace.
 func (r *AgentRepository) GetSystemByPreset(ctx context.Context, workspaceID, presetKey string) (*model.Agent, error) {
 	presetKeys := []string{presetKey}

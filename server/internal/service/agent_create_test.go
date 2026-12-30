@@ -722,6 +722,47 @@ func TestSeedWorkspaceDefaults_CreatesMissingSystemAgentsWithoutPromotingCustomA
 	}
 }
 
+func TestSeedWorkspaceDefaults_OnlyRewritesChangedPermissions(t *testing.T) {
+	db := newAgentServiceTestDB(t)
+	svc := &AgentService{agentRepo: repository.NewAgentRepository(db)}
+	svc.SetModelProviderConfig("", "test-openai-key", "test-openrouter-key")
+	seed := func() {
+		t.Helper()
+		if err := svc.SeedWorkspaceDefaults(context.Background(), "ws-test", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seed()
+	var original model.Agent
+	if err := db.Where("preset_key = ?", model.AgentPresetCodeBuilder).First(&original).Error; err != nil {
+		t.Fatal(err)
+	}
+	// Simulate JSONB returning different whitespace without changing permissions.
+	if err := db.Exec(`UPDATE agents SET allowed_tools = ?, allowed_commands = ?, allowed_targets = ? WHERE id = ?`,
+		append([]byte(" "), original.AllowedTools...), append([]byte(" "), original.AllowedCommands...),
+		append([]byte(" "), original.AllowedTargets...), original.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	seed()
+	var after model.Agent
+	if err := db.First(&after, "id = ?", original.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !after.UpdatedAt.Equal(original.UpdatedAt) {
+		t.Fatal("formatting alone caused a write")
+	}
+	if err := db.Exec(`UPDATE agents SET allowed_tools = ? WHERE id = ?`, []byte(`["unapproved-tool"]`), original.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	seed()
+	if err := db.First(&after, "id = ?", original.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !agentRuntimeProjectionJSONRawEqual(after.AllowedTools, original.AllowedTools) {
+		t.Fatal("managed tool permissions were not restored")
+	}
+}
+
 func TestSeedWorkspaceDefaults_ReconcilesAndDedupesExistingSystemPresetAgents(t *testing.T) {
 	db := newAgentServiceTestDB(t)
 	now := time.Now().UTC()
