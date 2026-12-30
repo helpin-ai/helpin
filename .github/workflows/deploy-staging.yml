@@ -233,6 +233,7 @@ jobs:
     if: needs.changes.outputs.frontend == 'true'
     steps:
       - name: Validate Netlify credentials
+        if: vars.HOLD_STAGING_FRONTEND != 'true'
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID_STAGE }}
@@ -296,6 +297,7 @@ jobs:
           pnpm exec playwright test --config=playwright.support.config.ts --project=chromium support-release-recovery
 
       - name: Archive outgoing frontend assets
+        if: vars.HOLD_STAGING_FRONTEND != 'true'
         working-directory: build-stg-netlify/frontend
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
@@ -303,6 +305,7 @@ jobs:
         run: node scripts/archive-published-assets.mjs
 
       - name: Deploy to Netlify
+        if: vars.HOLD_STAGING_FRONTEND != 'true'
         working-directory: build-stg-netlify
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
@@ -310,6 +313,7 @@ jobs:
         run: pnpm --package=netlify-cli@24.2.0 dlx netlify deploy --site "$NETLIFY_SITE_ID" --filter frontend --dir frontend/dist --no-build --prod-if-unlocked
 
       - name: Archive published frontend assets
+        if: vars.HOLD_STAGING_FRONTEND != 'true'
         working-directory: build-stg-netlify/frontend
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
@@ -317,6 +321,7 @@ jobs:
         run: node scripts/archive-published-assets.mjs --verify
 
       - name: Check deployed link previews
+        if: vars.HOLD_STAGING_FRONTEND != 'true'
         working-directory: build-stg-netlify
         run: python3 scripts/ci/check_link_previews.py --app-url https://stage.helpin.ai --api-url https://api.stage.helpin.ai/api --attempts 12
 
