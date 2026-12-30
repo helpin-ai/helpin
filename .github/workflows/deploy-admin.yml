@@ -90,7 +90,7 @@ jobs:
           echo "Admin image: \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Checkout production manifests
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && vars.HOLD_PRODUCTION_PROMOTIONS != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: helpin-ai/gitops
@@ -99,7 +99,7 @@ jobs:
           path: gitops
 
       - name: Pin the production image
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && vars.HOLD_PRODUCTION_PROMOTIONS != 'true'
         env:
           IMAGE: ${{ steps.image.outputs.ref }}
         run: |
