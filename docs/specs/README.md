@@ -39,8 +39,6 @@ Feature and interaction designs retained for context. Designs may be superseded 
 - [Support Conversation Company Context Design](2026-08-05-support-conversation-company-context-design.md)
 - [Link Existing Tasks to an Epic](2026-08-06-link-tasks-to-epic-design.md)
 - [Safe Agent Operational Tools Design](2026-08-06-safe-agent-operational-tools-design.md)
-- [Customer.io Campaign Contract Alignment](2026-08-10-customer-io-campaign-contract-alignment-design.md)
-- [Customer.io Lifecycle Reliability Design](2026-08-10-customer-io-lifecycle-reliability-design.md)
 - [Task Mermaid Saved View Design](2026-08-10-task-mermaid-saved-view-design.md)
 - [AI Usage Metering Corrections Design](2026-08-11-ai-usage-metering-corrections-design.md)
 - [Email Forwarding Round-Trip Verification Design](2026-08-11-email-forwarding-round-trip-verification-design.md)

@@ -2,7 +2,6 @@
 // worker or, where OffscreenCanvas is missing, on the main thread. Every frame rewrites
 // preallocated point buffers in place: no arrays are created while animating.
 // Adapted from the teammate's VortexLines.jsx handoff (September 2026).
-// Source: https://storage.googleapis.com/vm-dev-screenshots/Helpin.ai%20Open%20Source%20Alternative.zip
 
 export type MotionVariant = 'vortex' | 'flow' | 'connections' | 'orbit' | 'converge';
 export type Line = { pts: Float32Array; opacity: number };

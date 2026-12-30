@@ -128,7 +128,7 @@ async function setup(page: Page) {
         {
           id: "mailbox",
           member_id: "owner",
-          email_address: "waqar@contentstudio.io",
+          email_address: "sam@orbitdesk.example",
           can_send: true,
           is_active: true,
           status: "connected",
@@ -223,7 +223,7 @@ test("sequence editor adds task and configures stage enrollment", async ({
     .click();
   await page.getByRole("option", { name: "Qualified", exact: true }).click();
   await page.getByRole("combobox", { name: "Sending mailbox" }).click();
-  await page.getByRole("option", { name: "waqar@contentstudio.io" }).click();
+  await page.getByRole("option", { name: "sam@orbitdesk.example" }).click();
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
   await expect
     .poll(
@@ -333,7 +333,7 @@ test("starter sequence requires context and opens as an unpublished editable dra
   await expect(use).toBeDisabled();
   await page
     .getByRole("textbox", { name: "Your company", exact: true })
-    .fill("ContentStudio");
+    .fill("OrbitDesk");
   await page
     .getByRole("textbox", { name: "Topic", exact: true })
     .fill("campaign approvals");
@@ -346,7 +346,7 @@ test("starter sequence requires context and opens as an unpublished editable dra
   await expect(use).toBeEnabled();
   await expect(
     page.frameLocator("iframe").first().locator("body"),
-  ).toContainText("ContentStudio");
+  ).toContainText("OrbitDesk");
   await page.screenshot({
     path: "/tmp/crm-starters-light.png",
     fullPage: true,
@@ -636,7 +636,7 @@ test(`activity shows mailbox capacity and saves owner sending limits ${mode}`, a
       json: [
         {
           account_id: "mailbox",
-          email: "waqar@contentstudio.io",
+          email: "sam@orbitdesk.example",
           daily_limit: limit,
           manual_reserve: 10,
           min_interval_seconds: 60,
@@ -656,7 +656,7 @@ test(`activity shows mailbox capacity and saves owner sending limits ${mode}`, a
   await page.screenshot({ path: `/tmp/crm-capacity-${mode}.png`, fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
   await page
-    .getByRole("button", { name: "Sending limits for waqar@contentstudio.io" })
+    .getByRole("button", { name: "Sending limits for sam@orbitdesk.example" })
     .click();
   await page.getByRole("spinbutton", { name: "Daily email limit" }).fill("5");
   await expect(page.getByRole("button", { name: "Save limits", exact: true })).toBeDisabled();
@@ -735,7 +735,7 @@ test(`email preferences start collapsed and keep edits when closed ${mode}`, asy
   if (mode === "narrow") await page.setViewportSize({ width: 390, height: 844 });
   const requests = await setup(page);
   await page.goto(`/e2e/crm/harness/outreach.html?settings${mode === "dark" ? "&dark" : ""}`);
-  await expect(page.getByText("waqar@contentstudio.io", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("sam@orbitdesk.example", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Save changes", exact: true })).toHaveCount(0);
   const calendar = page.locator("summary").filter({ hasText: "Calendar events" });
   await expect(calendar).toBeVisible();

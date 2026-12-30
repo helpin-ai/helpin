@@ -1,1 +1,8 @@
-curl http://localhost:3000/api.12e?p_asdas=ferrisisbae -X POST  -e "https://www.facebook.com" -H "Content-Type: application/json" -H "X-Forwarded-For: 95.10.187.240" --data '{"api_key": "ferrisisbae", "event_type": "test", "url":"https://usermaven.com", "user": {"id": "test", "custom":{"plan": "trial"}}}'
+#!/bin/sh
+# Local request with synthetic data. Use a disposable test installation.
+
+curl -X POST 'http://localhost:3000/api.12e?p_asdas=sample-key-2' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Forwarded-For: 192.0.2.1' \
+  -e 'https://demo.example.com/' \
+  --data '{"api_key":"sample-key-2","event_type":"test","url":"https://demo.example.com/app","user":{"id":"user-1001","custom":{"plan":"trial"}}}'

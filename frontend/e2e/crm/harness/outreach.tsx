@@ -12,7 +12,7 @@ useWorkspaceStore.setState({
   currentWorkspace: {
     id: "ws-email",
     slug: "email-test",
-    name: "ContentStudio",
+    name: "OrbitDesk",
   } as Workspace,
 });
 useAuthStore.setState({ user: { id: "owner" } as User });

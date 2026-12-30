@@ -1,2 +1,6 @@
 /assets/*  /.netlify/functions/retained-asset?asset=:splat  200
+/event-test        /index.html   404
+/event-test/*      /index.html   404
+/widget-demo       /index.html   404
+/widget-demo.html  /index.html   404
 /*    /index.html   200

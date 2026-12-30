@@ -34,10 +34,8 @@ ask the owner when scope is unclear; continue independently safe work.
   exclude `ee/` either way.
 - [ ] Review the tracked document inventory. Keep operator/contributor docs;
   move SaaS runbooks, billing audits, pricing strategy, private customer material,
-  and obsolete plans to a private archive before export. In particular review
-  (docs/ops/native-release-runbook.md and docs/mattermost-integration.md were moved
-  to the private archive on September 18, 2026)
-  docs/strategy/backlog-and-ideas.md and docs/strategy/pricing-strategy.md if present.
+  and obsolete plans to a private archive before export. Review earlier commits
+  as well as current files for material removed from the working tree.
   The [documentation publication review](../docs/publication-review.md) records
   current findings; the gate stays open until dispositions are resolved.
 - [ ] Choose sanitized history or a clean export.

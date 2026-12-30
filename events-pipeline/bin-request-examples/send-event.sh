@@ -1,2 +1,7 @@
-# Send an event to a test server
-curl http://localhost:3000/event -X POST -H "Content-Type: application/json" -H "X-Forwaded-For: 95.10.187.240" --data '[{"token": "ferrisisbae", "event": "test", "properties": {"test": "test"}}, {"token": "ferrisisbae", "event": "test", "properties": {"azhar": "test"}}]'
+#!/bin/sh
+# Local request with synthetic data. Use a disposable test installation.
+
+curl -X POST 'http://localhost:3000/event' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Forwarded-For: 192.0.2.1' \
+  --data '[{"token":"sample-key-2","event":"test","properties":{"test":"sample"}},{"token":"sample-key-2","event":"test","properties":{"label":"sample"}}]'

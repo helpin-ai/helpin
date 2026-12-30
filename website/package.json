@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "generate:og": "node scripts/generate-og-images.mjs",
-    "prebuild": "pnpm --filter @helpin-ai/widget-core build && pnpm generate:og",
+    "prebuild": "node --test tests/public-assets.test.mjs && pnpm --filter @helpin-ai/widget-core build && pnpm generate:og",
     "dev": "next dev --port 3002",
     "build": "next build",
     "start": "next start",
