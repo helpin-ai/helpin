@@ -8,6 +8,10 @@ on:
       - "**.md"
   workflow_dispatch:
     inputs:
+      frontend_only:
+        description: "Build only the frontend, respecting the existing publishing hold. Takes precedence over force_all."
+        type: boolean
+        default: false
       force_all:
         description: "Build all services regardless of changes"
         type: boolean
@@ -42,9 +46,17 @@ jobs:
       - name: Detect changed paths
         id: filter
         env:
+          FRONTEND_ONLY: ${{ inputs.frontend_only || false }}
           FORCE_ALL: ${{ inputs.force_all || false }}
           BASE: ${{ github.event.before || '' }}
         run: |
+          if [ "$FRONTEND_ONLY" = "true" ]; then
+            echo "server=false" >> "$GITHUB_OUTPUT"
+            echo "helpcenter=false" >> "$GITHUB_OUTPUT"
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           if [ "$FORCE_ALL" = "true" ]; then
             echo "Force all: building everything"
             echo "server=true" >> "$GITHUB_OUTPUT"
