@@ -10,9 +10,8 @@ const TASK = {
   priority: 'none', severity: 'none', position: 0, labels: [], created_at: '2026-12-09T00:00:00Z', updated_at: '2026-12-09T00:00:00Z',
 };
 
-async function openBoard(page: Page) {
-  // Reduced motion turns the glide off, so scroll positions are exact.
-  await page.emulateMedia({ reducedMotion: 'reduce' });
+async function openBoard(page: Page, reducedMotion: 'reduce' | 'no-preference' = 'reduce') {
+  await page.emulateMedia({ reducedMotion });
   await page.setViewportSize({ width: 1280, height: 800 });
   await installSupportAppMocks(page, { pmAccess: true, pmTeams: [{ id: 'team-a', name: 'Engineering', workspace_id: WORKSPACE_ID }] });
   await page.route('**/api/pm/**', route => {
@@ -72,6 +71,30 @@ test('pulling empty space or a header moves the board, and a card keeps its own 
   expect(await scrollLeft(page, board)).toBe(0);
   await page.keyboard.press('Escape');
   await page.mouse.up();
+});
+
+test('momentum continues after release but stops when a card receives focus', async ({ page }) => {
+  await page.clock.install();
+  await openBoard(page, 'no-preference');
+  const board = '[data-pm-board-columns]';
+  const card = page.locator('[data-pm-task-card]');
+  const { x, y } = (await page.locator(board).boundingBox())!;
+
+  // Keep the flick and the focus change independent of browser and CI speed.
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  await page.mouse.move(x + 500, y + 400);
+  await page.mouse.down();
+  await page.clock.runFor(40);
+  await page.mouse.move(x + 280, y + 400);
+  await page.mouse.up();
+  await page.clock.runFor(48);
+  expect(await scrollLeft(page, board)).toBeGreaterThan(220);
+  await expect(card).not.toBeInViewport();
+
+  await card.focus();
+  await page.clock.runFor(600);
+  await expect(card).toBeFocused();
+  await expect(card).toBeInViewport();
 });
 
 test('a pull that starts on a collapsed column does not expand it', async ({ page }) => {

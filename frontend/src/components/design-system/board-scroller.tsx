@@ -88,6 +88,8 @@ export function BoardScroller({ className, children, ...props }: ComponentPropsW
       {...props}
       className={cn('board-scroller select-none', className)}
       onWheel={stopGlide}
+      onKeyDownCapture={stopGlide}
+      onFocusCapture={stopGlide}
       onPointerDown={event => {
         stopGlide();
         const view = event.currentTarget;
