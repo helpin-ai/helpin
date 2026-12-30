@@ -1189,8 +1189,17 @@ func (s *AgentService) ensureWorkspaceBuiltInAgents(ctx context.Context, workspa
 	if workspaceID == "" {
 		return fmt.Errorf("workspace_id is required")
 	}
+	agents, err := s.agentRepo.ListSystemPresetIDs(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	idsByPreset := make(map[string][]string)
+	for _, agent := range agents {
+		key := normalizePresetKey(agent.PresetKey)
+		idsByPreset[key] = append(idsByPreset[key], agent.ID)
+	}
 	for _, presetKey := range builtInPresetKeys() {
-		if err := s.reconcileBuiltInPresetAgent(ctx, workspaceID, actorID, presetKey); err != nil {
+		if err := s.reconcileBuiltInPresetAgent(ctx, workspaceID, actorID, presetKey, idsByPreset[presetKey]); err != nil {
 			return err
 		}
 	}
@@ -1254,9 +1263,9 @@ func (s *AgentService) ensureBuiltInAgent(ctx context.Context, workspaceID, acto
 		beforeTriggerMode := existing.TriggerMode
 		beforeApprovalMode := existing.ApprovalMode
 		beforeDefaultInvocationMode := existing.DefaultInvocationMode
-		beforeAllowedTools := string(existing.AllowedTools)
-		beforeAllowedCommands := string(existing.AllowedCommands)
-		beforeAllowedTargets := string(existing.AllowedTargets)
+		beforeAllowedTools := existing.AllowedTools
+		beforeAllowedCommands := existing.AllowedCommands
+		beforeAllowedTargets := existing.AllowedTargets
 		beforeExecutionConfig := string(normalizeExecutionConfigJSON(existing.ExecutionConfig))
 		beforeSystemPrompt := trimPtr(existing.SystemPrompt)
 		beforeInstructionTemplateVersion := strings.TrimSpace(existing.InstructionTemplateVersion)
@@ -1287,21 +1296,9 @@ func (s *AgentService) ensureBuiltInAgent(ctx context.Context, workspaceID, acto
 			existing.PresetVersionKey = presetVersionKey
 			changed = true
 		}
-		expectedAllowedTools := normalizeAllowedToolsJSON(mustJSONStringSlice(preset.AllowedTools))
-		expectedAllowedCommands := mustJSONStringSlice(preset.AllowedCommands)
-		expectedAllowedTargets := mustJSONStringSlice(preset.AllowedTargetTypes)
-		if string(existing.AllowedTools) != string(expectedAllowedTools) {
-			existing.AllowedTools = expectedAllowedTools
-			changed = true
-		}
-		if string(existing.AllowedCommands) != string(expectedAllowedCommands) {
-			existing.AllowedCommands = expectedAllowedCommands
-			changed = true
-		}
-		if string(existing.AllowedTargets) != string(expectedAllowedTargets) {
-			existing.AllowedTargets = expectedAllowedTargets
-			changed = true
-		}
+		existing.AllowedTools = normalizeAllowedToolsJSON(mustJSONStringSlice(preset.AllowedTools))
+		existing.AllowedCommands = mustJSONStringSlice(preset.AllowedCommands)
+		existing.AllowedTargets = mustJSONStringSlice(preset.AllowedTargetTypes)
 		if trimPtr(existing.Provider) == nil && trimPtr(preset.Provider) != nil {
 			existing.Provider = trimPtr(preset.Provider)
 			changed = true
@@ -1429,9 +1426,9 @@ func (s *AgentService) ensureBuiltInAgent(ctx context.Context, workspaceID, acto
 			existing.TriggerMode != beforeTriggerMode ||
 			existing.ApprovalMode != beforeApprovalMode ||
 			existing.DefaultInvocationMode != beforeDefaultInvocationMode ||
-			string(existing.AllowedTools) != beforeAllowedTools ||
-			string(existing.AllowedCommands) != beforeAllowedCommands ||
-			string(existing.AllowedTargets) != beforeAllowedTargets ||
+			!agentRuntimeProjectionJSONRawEqual(existing.AllowedTools, beforeAllowedTools) ||
+			!agentRuntimeProjectionJSONRawEqual(existing.AllowedCommands, beforeAllowedCommands) ||
+			!agentRuntimeProjectionJSONRawEqual(existing.AllowedTargets, beforeAllowedTargets) ||
 			string(normalizeExecutionConfigJSON(existing.ExecutionConfig)) != beforeExecutionConfig ||
 			((beforeSystemPrompt == nil) != (trimPtr(existing.SystemPrompt) == nil)) ||
 			(beforeSystemPrompt != nil && trimPtr(existing.SystemPrompt) != nil && *beforeSystemPrompt != *trimPtr(existing.SystemPrompt)) ||
@@ -1502,7 +1499,7 @@ func newBuiltInAgentRecord(workspaceID, presetKey, presetVersionKey string, pres
 	return agent
 }
 
-func (s *AgentService) reconcileBuiltInPresetAgent(ctx context.Context, workspaceID, actorID, presetKey string) error {
+func (s *AgentService) reconcileBuiltInPresetAgent(ctx context.Context, workspaceID, actorID, presetKey string, candidateIDs []string) error {
 	presetKey = normalizePresetKey(presetKey)
 	if presetKey == "" {
 		return nil
@@ -1511,35 +1508,20 @@ func (s *AgentService) reconcileBuiltInPresetAgent(ctx context.Context, workspac
 		return fmt.Errorf("unsupported built-in preset %q", presetKey)
 	}
 
-	agents, err := s.agentRepo.List(ctx, workspaceID)
-	if err != nil {
-		return err
-	}
-
-	systemCandidates := make([]model.Agent, 0)
-	for _, agent := range agents {
-		if normalizePresetKey(agent.PresetKey) != presetKey {
-			continue
-		}
-		if agent.IsSystem {
-			systemCandidates = append(systemCandidates, agent)
-		}
-	}
-
 	systemAgent, err := s.ensureBuiltInAgent(ctx, workspaceID, actorID, presetKey)
 	if err != nil {
 		return err
 	}
 
-	for _, candidate := range systemCandidates {
-		if systemAgent != nil && candidate.ID == systemAgent.ID {
+	for _, id := range candidateIDs {
+		if systemAgent != nil && id == systemAgent.ID {
 			continue
 		}
-		if err := s.agentRepo.Delete(ctx, workspaceID, candidate.ID); err != nil {
+		if err := s.agentRepo.Delete(ctx, workspaceID, id); err != nil {
 			return err
 		}
 		if s.activitySvc != nil && strings.TrimSpace(actorID) != "" {
-			_ = s.activitySvc.Log(ctx, workspaceID, "agent", candidate.ID, &actorID, "deleted", nil, nil, nil, nil)
+			_ = s.activitySvc.Log(ctx, workspaceID, "agent", id, &actorID, "deleted", nil, nil, nil, nil)
 		}
 	}
 
