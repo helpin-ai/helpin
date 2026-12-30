@@ -5,6 +5,7 @@ import { Loading01Icon, UserIcon } from '@/lib/icons';
 import { ChartColumnIcon, CheckmarkCircle02Icon, ChevronDownIcon, ChevronRightIcon, StickyNote01Icon } from '@/lib/pmIcons';
 import { PriorityIcon, SeverityIcon, SprintIcon, StateTypeIcon, TaskTypeIcon } from '@/lib/pmConstants';
 import { TABLE_GROUP_ROW, TABLE_GROUP_ROW_INNER } from '@/lib/tableStyles';
+import { BoardScroller } from '@/components/design-system/board-scroller';
 import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -55,7 +56,7 @@ export function BoardSwimlanes({ workspaceId, groupBy, columns, lanes, loading, 
     });
 
   return (
-    <div className="min-h-0 flex-1 overflow-auto" data-pm-board-swimlanes>
+    <BoardScroller className="min-h-0 flex-1 overflow-auto" data-pm-board-swimlanes>
       <div className="w-fit min-w-full pb-4">
         <div className="sticky top-0 z-20 flex gap-1.5 bg-background px-0 ui-divider-bottom-fade">
           {columns.map((column) => (
@@ -100,7 +101,7 @@ export function BoardSwimlanes({ workspaceId, groupBy, columns, lanes, loading, 
           ))
         )}
       </div>
-    </div>
+    </BoardScroller>
   );
 }
 

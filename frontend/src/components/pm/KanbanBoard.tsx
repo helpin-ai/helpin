@@ -1,9 +1,10 @@
 import { TablePage } from '@/components/design-system/table-toolbar';
 import { TeamLabel } from '@/components/workspace/TeamLabel';
 import { BoardListViewToggle } from '@/components/design-system/board-list-view-toggle';
+import { BoardScroller } from '@/components/design-system/board-scroller';
 import { QuietSegmentedToggle } from '@/components/design-system/quiet-segmented-toggle';
 import { TaskListGroupingDropdown } from './TaskListGroupingDropdown';
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { useNavigate } from '@tanstack/react-router';
 import {
@@ -111,12 +112,12 @@ function VirtualColumnRows({
   columnId,
   rows,
   placeholderHeight,
-  scrollRef,
+  scrollElement,
 }: {
   columnId: string;
   rows: ColumnRow[];
   placeholderHeight: number;
-  scrollRef: RefObject<HTMLDivElement | null>;
+  scrollElement: HTMLDivElement | null;
 }) {
   'use no memo'; // TanStack Virtual reads live measurements through a stable instance.
   const { findTeamName, findTeamColor } = useContext(BoardDataContext)!;
@@ -126,7 +127,7 @@ function VirtualColumnRows({
   // eslint-disable-next-line react-hooks/incompatible-library -- VirtualColumnRows opts out of compiler memoization above.
   const virtualizer = useVirtualizer({
     count: rows.length,
-    getScrollElement: () => scrollRef.current,
+    getScrollElement: () => scrollElement,
     estimateSize: (index) => {
       const row = rows[index];
       if (row?.kind === 'group') return GROUP_LABEL_ESTIMATE_HEIGHT;
@@ -219,7 +220,12 @@ const Column = memo(function Column({ column, collapsed, isLoadingMore }: Column
   const hasPreviewOverride = tasks !== column.tasks;
 
   const { setNodeRef, isOver } = useDroppable({ id: column.state.id });
-  const scrollRef = useRef<HTMLDivElement | null>(null);
+  // State, not a ref: the rows mount before their parent's ref attaches, so a ref would leave a remounted column empty.
+  const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null);
+  const attachScrollElement = useCallback((node: HTMLDivElement | null) => {
+    setNodeRef(node);
+    setScrollElement(node);
+  }, [setNodeRef]);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const groupedTasks = getStateColumnTaskGroupsForRender({
     stateType: column.state.state_type,
@@ -235,7 +241,7 @@ const Column = memo(function Column({ column, collapsed, isLoadingMore }: Column
   );
 
   useEffect(() => {
-    if (!column.has_more || isLoadingMore || !scrollRef.current || !loadMoreRef.current) return;
+    if (!column.has_more || isLoadingMore || !scrollElement || !loadMoreRef.current) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -244,14 +250,14 @@ const Column = memo(function Column({ column, collapsed, isLoadingMore }: Column
         }
       },
       {
-        root: scrollRef.current,
+        root: scrollElement,
         rootMargin: '0px 0px 160px 0px',
       },
     );
 
     observer.observe(loadMoreRef.current);
     return () => observer.disconnect();
-  }, [column.has_more, column.state.id, column.tasks.length, isLoadingMore, callbacksRef]);
+  }, [column.has_more, column.state.id, column.tasks.length, isLoadingMore, callbacksRef, scrollElement]);
 
   if (collapsed) {
     return (
@@ -323,10 +329,7 @@ const Column = memo(function Column({ column, collapsed, isLoadingMore }: Column
 
       <SortableContext items={sortableItems} strategy={verticalListSortingStrategy}>
         <div
-          ref={(node) => {
-            setNodeRef(node);
-            scrollRef.current = node;
-          }}
+          ref={attachScrollElement}
           className={getPMBoardScrollContainerClassName({
             variant: 'state',
             isOver,
@@ -336,7 +339,7 @@ const Column = memo(function Column({ column, collapsed, isLoadingMore }: Column
             columnId={column.state.id}
             rows={rows}
             placeholderHeight={dropPlaceholderHeight}
-            scrollRef={scrollRef}
+            scrollElement={scrollElement}
           />
 
           {column.has_more ? (
@@ -1129,7 +1132,7 @@ export function KanbanBoard({ workspaceId, teamId }: KanbanBoardProps) {
                       onLoadMore={loadMoreGridCell}
                     />
                   ) : (
-                    <div className="min-h-0 flex-1 overflow-x-auto" data-pm-board-columns>
+                    <BoardScroller className="min-h-0 flex-1 overflow-x-auto" data-pm-board-columns>
                       <div className="flex h-full gap-1.5 pb-2">
                         {columnsMode === 'state_type'
                           ? visibleBoardColumns.map((column) => (
@@ -1137,7 +1140,7 @@ export function KanbanBoard({ workspaceId, teamId }: KanbanBoardProps) {
                             ))
                           : columns.filter((column) => showEmptyColumns || isDragging || column.task_count > 0).map((column) => <Column key={column.state.id} column={column} collapsed={collapsedColumns.has(column.state.id)} isLoadingMore={!!columnLoading[column.state.id]} />)}
                       </div>
-                    </div>
+                    </BoardScroller>
                   )}
 
                   <DragOverlay>
