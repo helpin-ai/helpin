@@ -29,7 +29,7 @@ Keep prompts specific enough for identity and layout consistency but short enoug
 
 ## Output record
 
-For each accepted image, keep the final prompt and a small provenance record:
+For each accepted image, keep the final prompt and the following information in private storage outside the public repository.
 
 - Intended page and scene.
 - Reference paths and their roles.

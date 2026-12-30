@@ -551,27 +551,27 @@ mod tests {
         let test_cases = vec![
             // Test case 1: Valid event
             (
-                r#"{"event":{"api_key":"UMYwi4UKqF.18954a1e-95fb-43d9-9808-fe828f85cad7","event_type":"first_space_activity","referrer":"","url":"https://app.futy.nl","user_agent":"curl/8.1.2","user":{"created_at":"2023-07-11 14:36:23","anonymous_id":"lebbuqvhk","first_name":"Camylle","id":"jk9bE4Y13xvL8vJL8d5waOr6","last_name":"Shields","email":"tess30@example.com"},"company":{"id":"xWVJR6maYAyprg94P7E1L8qp","custom":{"activity_status":"active","last_activity_at":null,"on_trial":false,"plan":"standard"},"created_at":"2023-07-11 14:36:23","name":"Rippin and Sons"},"event_attributes":{"space_id":"xWVJR6maYAyprg94P7E1L8qp","active_domain":"test.com","space_code":"64ad4cc733099","space_name":"In perferendis"},"ip":"95.10.187.240","received_at":"2024-05-10T09:08:20.443126000Z","src":"futy-api"},"event_id":"9b8faa58-1ef4-44b4-879f-21813cc6e75e"}"#,
+                r#"{"event":{"api_key":"DemoLab.test-only","event_type":"first_space_activity","referrer":"https://demo.example.com/","url":"https://demo.example.com/app","user_agent":"curl/8.1.2","user":{"created_at":"2025-01-15 12:00:00","anonymous_id":"visitor-1001","first_name":"Maya","id":"user-1001","last_name":"Chen","email":"maya@northstar.example"},"company":{"id":"company-1001","custom":{"activity_status":"active","last_activity_at":null,"on_trial":false,"plan":"standard"},"created_at":"2025-01-15 12:00:00","name":"Northstar Labs"},"event_attributes":{"space_id":"space-1001","active_domain":"demo.example.com","space_code":"sample","space_name":"Demo space"},"ip":"192.0.2.12","received_at":"2025-01-15T12:00:00.000000000Z","src":"demo-api"},"event_id":"00000000-0000-4000-8000-000000000001"}"#,
                 true,
             ),
             // Test case 2: Invalid event - missing user.id
             (
-                r#"{"event":{"api_key":"UMYwi4UKqF.18954a1e-95fb-43d9-9808-fe828f85cad7","event_type":"user_identify","referrer":"","url":"https://app.futy.nl","user_agent":"curl/8.1.2","user":{"created_at":"2023-07-11 14:36:23","anonymous_id":"lebbuqvhk","first_name":"Camylle","last_name":"Shields","email":"tess30@example.com"},"company":{"id":"xWVJR6maYAyprg94P7E1L8qp","custom":{"activity_status":"active","last_activity_at":null,"on_trial":false,"plan":"standard"},"created_at":"2023-07-11 14:36:23","name":"Rippin and Sons"},"event_attributes":{"space_id":"xWVJR6maYAyprg94P7E1L8qp","active_domain":"test.com","space_code":"64ad4cc733099","space_name":"In perferendis"},"ip":"95.10.187.240","received_at":"2024-05-10T09:08:20.443126000Z","src":"futy-api"},"event_id":"9b8faa58-1ef4-44b4-879f-21813cc6e75e"}"#,
+                r#"{"event":{"api_key":"DemoLab.test-only","event_type":"user_identify","referrer":"https://demo.example.com/","url":"https://demo.example.com/app","user_agent":"curl/8.1.2","user":{"created_at":"2025-01-15 12:00:00","anonymous_id":"visitor-1001","first_name":"Maya","last_name":"Chen","email":"maya@northstar.example"},"company":{"id":"company-1001","custom":{"activity_status":"active","last_activity_at":null,"on_trial":false,"plan":"standard"},"created_at":"2025-01-15 12:00:00","name":"Northstar Labs"},"event_attributes":{"space_id":"space-1001","active_domain":"demo.example.com","space_code":"sample","space_name":"Demo space"},"ip":"192.0.2.12","received_at":"2025-01-15T12:00:00.000000000Z","src":"demo-api"},"event_id":"00000000-0000-4000-8000-000000000001"}"#,
                 false,
             ),
             // Test case 3: Valid event - with utm parameters
             (
-                r#"{"event":{"api_key":"UMYwi4UKqF.18954a1e-95fb-43d9-9808-fe828f85cad7","event_type":"page_view","referrer":"","url":"https://app.futy.nl","user_agent":"curl/8.1.2","user":{"created_at":"2023-07-11 14:36:23","anonymous_id":"lebbuqvhk","first_name":"Camylle","id":"jk9bE4Y13xvL8vJL8d5waOr6","last_name":"Shields","email":"tess30@example.com"},"company":{"id":"xWVJR6maYAyprg94P7E1L8qp","custom":{"activity_status":"active","last_activity_at":null,"on_trial":false,"plan":"standard"},"created_at":"2023-07-11 14:36:23","name":"Rippin and Sons"},"utm":{"campaign":"summer_sale","source":"newsletter","medium":"email","term":"discount","content":"image_link"},"ip":"95.10.187.240","received_at":"2024-05-10T09:08:20.443126000Z","src":"futy-api"},"event_id":"9b8faa58-1ef4-44b4-879f-21813cc6e75e"}"#,
+                r#"{"event":{"api_key":"DemoLab.test-only","event_type":"page_view","referrer":"https://demo.example.com/","url":"https://demo.example.com/app","user_agent":"curl/8.1.2","user":{"created_at":"2025-01-15 12:00:00","anonymous_id":"visitor-1001","first_name":"Maya","id":"user-1001","last_name":"Chen","email":"maya@northstar.example"},"company":{"id":"company-1001","custom":{"activity_status":"active","last_activity_at":null,"on_trial":false,"plan":"standard"},"created_at":"2025-01-15 12:00:00","name":"Northstar Labs"},"utm":{"campaign":"summer_sale","source":"newsletter","medium":"email","term":"discount","content":"image_link"},"ip":"192.0.2.12","received_at":"2025-01-15T12:00:00.000000000Z","src":"demo-api"},"event_id":"00000000-0000-4000-8000-000000000001"}"#,
                 true,
             ),
             // Test case 4: Invalid event - missing company.id for user_identify event
             (
-                r#"{"event":{"api_key":"UMYwi4UKqF.18954a1e-95fb-43d9-9808-fe828f85cad7","event_type":"user_identify","referrer":"","url":"https://app.futy.nl","user_agent":"curl/8.1.2","user":{"created_at":"2023-07-11 14:36:23","anonymous_id":"lebbuqvhk","first_name":"Camylle","id":"jk9bE4Y13xvL8vJL8d5waOr6","last_name":"Shields","email":"tess30@example.com"},"company":{"custom":{"activity_status":"active","last_activity_at":null,"on_trial":false,"plan":"standard"},"created_at":"2023-07-11 14:36:23","name":"Rippin and Sons"},"ip":"95.10.187.240","received_at":"2024-05-10T09:08:20.443126000Z","src":"futy-api", "timestamp": 1720253671},"event_id":"9b8faa58-1ef4-44b4-879f-21813cc6e75e"}"#,
+                r#"{"event":{"api_key":"DemoLab.test-only","event_type":"user_identify","referrer":"https://demo.example.com/","url":"https://demo.example.com/app","user_agent":"curl/8.1.2","user":{"created_at":"2025-01-15 12:00:00","anonymous_id":"visitor-1001","first_name":"Maya","id":"user-1001","last_name":"Chen","email":"maya@northstar.example"},"company":{"custom":{"activity_status":"active","last_activity_at":null,"on_trial":false,"plan":"standard"},"created_at":"2025-01-15 12:00:00","name":"Northstar Labs"},"ip":"192.0.2.12","received_at":"2025-01-15T12:00:00.000000000Z","src":"demo-api","timestamp":1720253671},"event_id":"00000000-0000-4000-8000-000000000001"}"#,
                 false,
             ),
             // Test case 5: Valid event - user_identify with empty company object
             (
-                r#"{"event":{"api_key":"UMYwi4UKqF.18954a1e-95fb-43d9-9808-fe828f85cad7","event_type":"user_identify","referrer":"","url":"https://app.futy.nl","user_agent":"curl/8.1.2","user":{"created_at":"2023-07-11 14:36:23","anonymous_id":"lebbuqvhk","first_name":"Camylle","id":"jk9bE4Y13xvL8vJL8d5waOr6","last_name":"Shields","email":"tess30@example.com"},"company":{},"ip":"95.10.187.240","received_at":"2024-05-10T09:08:20.443126000Z","src":"futy-api"},"event_id":"9b8faa58-1ef4-44b4-879f-21813cc6e75e"}"#,
+                r#"{"event":{"api_key":"DemoLab.test-only","event_type":"user_identify","referrer":"https://demo.example.com/","url":"https://demo.example.com/app","user_agent":"curl/8.1.2","user":{"created_at":"2025-01-15 12:00:00","anonymous_id":"visitor-1001","first_name":"Maya","id":"user-1001","last_name":"Chen","email":"maya@northstar.example"},"company":{},"ip":"192.0.2.12","received_at":"2025-01-15T12:00:00.000000000Z","src":"demo-api"},"event_id":"00000000-0000-4000-8000-000000000001"}"#,
                 true,
             ),
             // Add more test cases as needed
@@ -599,9 +599,9 @@ mod tests {
 
                     assert_eq!(
                         transformed_event.event_id,
-                        "9b8faa58-1ef4-44b4-879f-21813cc6e75e"
+                        "00000000-0000-4000-8000-000000000001"
                     );
-                    assert_eq!(transformed_event.project_id, "umywi4ukqf");
+                    assert_eq!(transformed_event.project_id, "demolab");
                     assert_eq!(transformed_event.api_key, "");
 
                     // Check utm parameters
@@ -637,7 +637,7 @@ mod tests {
         let handler = EnrichmentHandler::new();
 
         // Use a private IP that won't be in any GeoIP database
-        let payload = r#"{"event":{"api_key":"UMYwi4UKqF.18954a1e-95fb-43d9-9808-fe828f85cad7","event_type":"page_view","referrer":"","url":"https://example.com","user_agent":"Mozilla/5.0","user":{"anonymous_id":"test123","id":"user1"},"ip":"192.168.1.1","received_at":"2024-05-10T09:08:20.443126000Z","src":"test"},"event_id":"a1b2c3d4-e5f6-7890-abcd-ef1234567890"}"#;
+        let payload = r#"{"event":{"api_key":"DemoLab.test-only","event_type":"page_view","referrer":"","url":"https://example.com","user_agent":"Mozilla/5.0","user":{"anonymous_id":"test123","id":"user1"},"ip":"192.168.1.1","received_at":"2025-01-15T12:00:00.000000000Z","src":"test"},"event_id":"00000000-0000-4000-8000-000000000003"}"#;
 
         let result = handler
             .process_payload(
@@ -655,8 +655,8 @@ mod tests {
         );
 
         let event = result.unwrap();
-        assert_eq!(event.event_id, "a1b2c3d4-e5f6-7890-abcd-ef1234567890");
-        assert_eq!(event.project_id, "umywi4ukqf");
+        assert_eq!(event.event_id, "00000000-0000-4000-8000-000000000003");
+        assert_eq!(event.project_id, "demolab");
         // Geo fields should be None (graceful fallback)
         assert!(
             event.location_country.is_none(),
@@ -676,9 +676,9 @@ mod tests {
         );
     }
 
-    /// Tests with the exact IP that was causing production event drops.
+    /// Keep the source IP when a lookup has no geographic match.
     #[tokio::test]
-    async fn test_event_with_production_failing_ip() {
+    async fn test_event_retains_source_ip_without_geo_data() {
         let geo_resolver: Option<GeoResolver> = None;
         let ip2proxy_resolver: Option<IP2ProxyResolver> = None;
         let bot_resolver = BotResolver::new();
@@ -686,8 +686,7 @@ mod tests {
         ua_parser.seed_to_lru_cache().unwrap();
         let handler = EnrichmentHandler::new();
 
-        // IP 102.204.88.22 was causing "AddressNotFoundError" in production
-        let payload = r#"{"event":{"api_key":"UMYwi4UKqF.18954a1e-95fb-43d9-9808-fe828f85cad7","event_type":"page_view","referrer":"","url":"https://example.com","user_agent":"Mozilla/5.0","user":{"anonymous_id":"test456","id":"user2"},"ip":"102.204.88.22","received_at":"2024-05-10T09:08:20.443126000Z","src":"test"},"event_id":"b2c3d4e5-f6a7-8901-bcde-f12345678901"}"#;
+        let payload = r#"{"event":{"api_key":"DemoLab.test-only","event_type":"page_view","referrer":"","url":"https://example.com","user_agent":"Mozilla/5.0","user":{"anonymous_id":"test456","id":"user2"},"ip":"192.0.2.12","received_at":"2025-01-15T12:00:00.000000000Z","src":"test"},"event_id":"00000000-0000-4000-8000-000000000004"}"#;
 
         let result = handler
             .process_payload(
@@ -700,12 +699,12 @@ mod tests {
             .await;
         assert!(
             result.is_ok(),
-            "Event with IP 102.204.88.22 should not be dropped, got: {:?}",
+            "Event with IP 192.0.2.12 should not be dropped, got: {:?}",
             result.err()
         );
 
         let event = result.unwrap();
-        assert_eq!(event.event_id, "b2c3d4e5-f6a7-8901-bcde-f12345678901");
+        assert_eq!(event.event_id, "00000000-0000-4000-8000-000000000004");
         // Event should be fully processed even if geo data is empty
         assert_eq!(event.event_type, "page_view");
         assert!(!event.source_ip.is_empty(), "Source IP should still be set");
@@ -723,7 +722,7 @@ mod tests {
         let handler = EnrichmentHandler::new();
 
         // Event with cookie_policy=comply and a private IP
-        let payload = r#"{"event":{"api_key":"UMYwi4UKqF.18954a1e-95fb-43d9-9808-fe828f85cad7","event_type":"page_view","referrer":"","url":"https://example.com","user_agent":"Mozilla/5.0","user":{"anonymous_id":"test789","id":"user3"},"cookie_policy":"comply","ip_policy":"comply","ip":"192.168.1.1","received_at":"2024-05-10T09:08:20.443126000Z","src":"test"},"event_id":"c3d4e5f6-a7b8-9012-cdef-123456789012"}"#;
+        let payload = r#"{"event":{"api_key":"DemoLab.test-only","event_type":"page_view","referrer":"","url":"https://example.com","user_agent":"Mozilla/5.0","user":{"anonymous_id":"test789","id":"user3"},"cookie_policy":"comply","ip_policy":"comply","ip":"192.168.1.1","received_at":"2025-01-15T12:00:00.000000000Z","src":"test"},"event_id":"00000000-0000-4000-8000-000000000006"}"#;
 
         let result = handler
             .process_payload(
@@ -753,7 +752,7 @@ mod tests {
         let handler = EnrichmentHandler::new();
 
         // Server-side event: has url but no doc_host/doc_path/doc_search
-        let payload = r#"{"event":{"api_key":"UMYwi4UKqF.18954a1e-95fb-43d9-9808-fe828f85cad7","event_type":"page_view","referrer":"","url":"https://app.example.com/dashboard/analytics?period=30d&filter=active","user_agent":"Mozilla/5.0","user":{"anonymous_id":"srv123","id":"user1"},"ip":"95.10.187.240","received_at":"2024-05-10T09:08:20.443126000Z","src":"usermaven-server"},"event_id":"d4e5f6a7-b8c9-0123-def0-234567890123"}"#;
+        let payload = r#"{"event":{"api_key":"DemoLab.test-only","event_type":"page_view","referrer":"","url":"https://app.example.com/dashboard/analytics?period=30d&filter=active","user_agent":"Mozilla/5.0","user":{"anonymous_id":"srv123","id":"user1"},"ip":"192.0.2.12","received_at":"2025-01-15T12:00:00.000000000Z","src":"usermaven-server"},"event_id":"00000000-0000-4000-8000-000000000007"}"#;
 
         let result = handler
             .process_payload(
@@ -791,7 +790,7 @@ mod tests {
         let handler = EnrichmentHandler::new();
 
         // Client-side event: has explicit doc_host/doc_path/doc_search
-        let payload = r#"{"event":{"api_key":"UMYwi4UKqF.18954a1e-95fb-43d9-9808-fe828f85cad7","event_type":"page_view","referrer":"","url":"https://app.example.com/page","doc_host":"custom-host.com","doc_path":"/custom-path","doc_search":"?custom=true","user_agent":"Mozilla/5.0","user":{"anonymous_id":"cli123","id":"user2"},"ip":"95.10.187.240","received_at":"2024-05-10T09:08:20.443126000Z","src":"usermaven"},"event_id":"e5f6a7b8-c9d0-1234-ef01-345678901234"}"#;
+        let payload = r#"{"event":{"api_key":"DemoLab.test-only","event_type":"page_view","referrer":"","url":"https://app.example.com/page","doc_host":"custom-host.com","doc_path":"/custom-path","doc_search":"?custom=true","user_agent":"Mozilla/5.0","user":{"anonymous_id":"cli123","id":"user2"},"ip":"192.0.2.12","received_at":"2025-01-15T12:00:00.000000000Z","src":"usermaven"},"event_id":"00000000-0000-4000-8000-000000000008"}"#;
 
         let result = handler
             .process_payload(
@@ -826,7 +825,7 @@ mod tests {
         let handler = EnrichmentHandler::new();
 
         // URL with no path or query
-        let payload = r#"{"event":{"api_key":"UMYwi4UKqF.18954a1e-95fb-43d9-9808-fe828f85cad7","event_type":"page_view","referrer":"","url":"https://example.com","user_agent":"Mozilla/5.0","user":{"anonymous_id":"edge1","id":"user3"},"ip":"95.10.187.240","received_at":"2024-05-10T09:08:20.443126000Z","src":"test"},"event_id":"f6a7b8c9-d0e1-2345-f012-456789012345"}"#;
+        let payload = r#"{"event":{"api_key":"DemoLab.test-only","event_type":"page_view","referrer":"","url":"https://example.com","user_agent":"Mozilla/5.0","user":{"anonymous_id":"edge1","id":"user3"},"ip":"192.0.2.12","received_at":"2025-01-15T12:00:00.000000000Z","src":"test"},"event_id":"00000000-0000-4000-8000-000000000009"}"#;
 
         let result = handler
             .process_payload(
@@ -854,7 +853,7 @@ mod tests {
         let ua_parser = UaResolver::new();
         ua_parser.seed_to_lru_cache().unwrap();
         let handler = EnrichmentHandler::new();
-        let payload = r#"{"event":{"api_key":"UMYwi4UKqF.18954a1e-95fb-43d9-9808-fe828f85cad7","event_type":"page_view","url":"https://example.com","user_agent":"Mozilla/5.0 (compatible; ChatGPT-User/1.0; +https://openai.com/bot)","user":{"anonymous_id":"ai-fetcher"},"ip":"192.168.1.1","received_at":"2024-05-10T09:08:20.443126000Z","src":"usermaven"},"event_id":"a7a7a7a7-a7a7-47a7-a7a7-a7a7a7a7a7a7"}"#;
+        let payload = r#"{"event":{"api_key":"DemoLab.test-only","event_type":"page_view","url":"https://example.com","user_agent":"Mozilla/5.0 (compatible; ChatGPT-User/1.0; +https://openai.com/bot)","user":{"anonymous_id":"ai-fetcher"},"ip":"192.168.1.1","received_at":"2025-01-15T12:00:00.000000000Z","src":"usermaven"},"event_id":"00000000-0000-4000-8000-000000000010"}"#;
 
         let event = handler
             .process_payload(payload, None, None, &bot_resolver, &ua_parser)

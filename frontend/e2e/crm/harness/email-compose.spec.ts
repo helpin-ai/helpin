@@ -7,7 +7,7 @@ async function open(page:Page,query='') {
 }
 async function write(page:Page) {
  await page.getByRole('textbox',{name:'Subject',exact:true}).fill('Renewal next steps');
- await page.locator('.tiptap').fill('Hello Amna, here is our proposal.');
+ await page.locator('.tiptap').fill('Hello Maya, here is our proposal.');
 }
 test('sends recipient, visible signature and deal context once with keyboard',async({page})=>{
  await open(page);
@@ -18,8 +18,8 @@ test('sends recipient, visible signature and deal context once with keyboard',as
  await page.locator('.tiptap').press('Control+Enter');
  await expect(page.getByRole('dialog')).not.toBeVisible();
  expect(sent).toHaveLength(1);
- expect(sent[0]).toMatchObject({account_id:'mailbox',to:['amna@contentstudio.io'],deal_id:'deal-1',subject:'Renewal next steps'});
- expect(sent[0].body_html).toContain('Waqar Azeem');
+ expect(sent[0]).toMatchObject({account_id:'mailbox',to:['maya@northstar.example'],deal_id:'deal-1',subject:'Renewal next steps'});
+ expect(sent[0].body_html).toContain('Sam Rivera');
  await page.getByText('Compose another',{exact:true}).click();
  await expect(page.getByText('second@example.com',{exact:true})).toBeVisible();
  await expect(page.getByRole('textbox',{name:'Subject',exact:true})).toHaveValue('');
@@ -36,7 +36,7 @@ test('blocks malformed recipients and commits typed Cc before send',async({page}
  await page.route('**/api/crm/email/send?*',route=>route.fulfill({json:{data:{id:'sent'}}}));
  await page.getByRole('button',{name:'Send',exact:true}).click();
  const payload=(await request).postDataJSON();
- expect(payload.to).toEqual(['amna@contentstudio.io','buyer@example.com','reviewer@example.com']);
+ expect(payload.to).toEqual(['maya@northstar.example','buyer@example.com','reviewer@example.com']);
  expect(payload.cc).toEqual(['finance@example.com']);
 });
 test('protects a draft on Escape and preserves it after failed delivery',async({page})=>{
@@ -44,11 +44,11 @@ test('protects a draft on Escape and preserves it after failed delivery',async({
  await page.keyboard.press('Escape');
  await expect(page.getByRole('alertdialog')).toBeVisible();
  await page.getByRole('button',{name:'Keep writing'}).click();
- await expect(page.locator('.tiptap')).toContainText('Hello Amna');
+ await expect(page.locator('.tiptap')).toContainText('Hello Maya');
  await page.route('**/api/crm/email/send?*',route=>route.fulfill({status:400,json:{error:'Mailbox unavailable'}}));
  await page.getByRole('button',{name:'Send',exact:true}).click();
  await expect(page.getByText('Mailbox unavailable')).toBeVisible();
- await expect(page.locator('.tiptap')).toContainText('Hello Amna');
+ await expect(page.locator('.tiptap')).toContainText('Hello Maya');
  await expect(page.getByRole('textbox',{name:'Subject',exact:true})).toHaveValue('Renewal next steps');
 });
 test('changes signature with sender and allows omission',async({page})=>{
@@ -72,7 +72,7 @@ test('signature settings save and can be cleared',async({page})=>{
  await page.route('**/api/**',route=>route.fulfill({json:{data:{saved:true}}}));
  await page.goto('/e2e/crm/harness/email-compose.html?settings');
  await page.getByText('Email signature',{exact:true}).click();
- await page.getByRole('textbox',{name:'Signature for waqar@contentstudio.io'}).fill('');
+ await page.getByRole('textbox',{name:'Signature for sam@orbitdesk.example'}).fill('');
  const request=page.waitForRequest('**/signature?*');
  await page.getByRole('button',{name:'Save signature'}).click();
  expect((await request).postDataJSON()).toEqual({signature:''});
@@ -85,14 +85,14 @@ test('reply keyboard sends once and retains content on failure',async({page})=>{
  const pending = new Promise<void>(resolve => { release = resolve; });
  await page.route('**/mock-reply',async route=>{calls++;await pending;await route.fulfill({status:400,json:{error:'Unavailable'}});});
  await page.locator('.tiptap').press('Control+Enter');expect(calls).toBe(0);
- await page.locator('.tiptap').fill('Thanks, Amna.');
+ await page.locator('.tiptap').fill('Thanks, Maya.');
  await page.locator('.tiptap').press('Control+Enter');
  await expect.poll(() => calls).toBe(1);
  await page.keyboard.press('Control+Enter');
  expect(calls).toBe(1);
  release();
  await expect(page.getByRole('button',{name:'Send reply'})).toBeEnabled();
- expect(calls).toBe(1);await expect(page.locator('.tiptap')).toContainText('Thanks, Amna.');
+ expect(calls).toBe(1);await expect(page.locator('.tiptap')).toContainText('Thanks, Maya.');
 });
 for(const mode of ['light','dark','narrow']) test(`composer visual ${mode}`,async({page})=>{
  if(mode==='narrow')await page.setViewportSize({width:390,height:844});
@@ -105,8 +105,8 @@ for(const mode of ['light','dark','narrow']) test(`composer visual ${mode}`,asyn
 test('inserts a personalized template and protects an existing draft',async({page})=>{
  await page.route('**/api/**',route=>route.fulfill({json:[]}));
  await page.route('**/api/crm/outreach/templates?*',route=>route.fulfill({json:[{id:'template',name:'After a demo',subject:'Hello {{first_name}}',body_html:'<p>Hello {{first_name}}</p>'}]}));
- await page.route('**/api/crm/outreach/templates/template/render?*',route=>route.fulfill({json:{subject:'Hello Amna',body_html:'<p>Hello Amna, thanks for your time.</p>'}}));
+ await page.route('**/api/crm/outreach/templates/template/render?*',route=>route.fulfill({json:{subject:'Hello Maya',body_html:'<p>Hello Maya, thanks for your time.</p>'}}));
  await page.goto('/e2e/crm/harness/email-compose.html');await expect(page.locator('.tiptap')).toBeVisible();
  await write(page);await page.getByRole('button',{name:'Templates',exact:true}).click();await page.getByRole('button',{name:'After a demo'}).click();await expect(page.getByRole('alertdialog',{name:'Replace this draft?'})).toBeVisible();await page.getByRole('button',{name:'Keep draft',exact:true}).click();await expect(page.getByRole('textbox',{name:'Subject',exact:true})).toHaveValue('Renewal next steps');
- await page.getByRole('button',{name:'Templates',exact:true}).click();await page.getByRole('button',{name:'After a demo'}).click();await page.getByRole('button',{name:'Use template',exact:true}).click();await expect(page.getByRole('textbox',{name:'Subject',exact:true})).toHaveValue('Hello Amna');await expect(page.locator('.tiptap')).toContainText('Hello Amna');
+ await page.getByRole('button',{name:'Templates',exact:true}).click();await page.getByRole('button',{name:'After a demo'}).click();await page.getByRole('button',{name:'Use template',exact:true}).click();await expect(page.getByRole('textbox',{name:'Subject',exact:true})).toHaveValue('Hello Maya');await expect(page.locator('.tiptap')).toContainText('Hello Maya');
 });

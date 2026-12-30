@@ -203,7 +203,7 @@ testing a different SLO.
 |---|---|
 | capture and processing | `rust-capture/` |
 | local orchestration | `scripts/`, `local/compose.yaml` |
-| browser signal lab | `../frontend/public/event-test/`, `../frontend/e2e/event-pipeline/` |
+| browser signal lab | `../frontend/event-test/`, `../frontend/e2e/event-pipeline/` |
 | ClickHouse migrations | `../server/internal/chmigrate/sql/` |
 | ClickHouse migration CLI | `../server/cmd/clickhouse-migrate/` |
 | CRM behavioral rules | `../server/internal/repository/event_clickhouse_rules.go` |

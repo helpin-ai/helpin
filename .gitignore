@@ -72,6 +72,7 @@ packages/*/lib/
 __pycache__/
 
 # Local scratch artifacts (intentional assets belong in component directories)
+/output/imagegen/
 /*.png
 /scratch/
 /artifacts/
