@@ -17,6 +17,7 @@ import {
   resetAnalytics,
   shouldEnableAppAnalytics,
   trackAnalyticsEvent,
+  trackAnalyticsPage,
   type AnalyticsClients,
 } from '../analytics';
 
@@ -116,6 +117,7 @@ function makeClients(): AnalyticsClients {
     },
     customerio: {
       load: vi.fn(),
+      page: vi.fn(),
       identify: vi.fn(),
       group: vi.fn(),
       track: vi.fn(),
@@ -300,7 +302,7 @@ describe('app analytics', () => {
     expect(clients.usermaven.track).not.toHaveBeenCalled();
   });
 
-  it('does not resend unchanged Usermaven identities after query refetches', () => {
+  it('does not resend unchanged identities after query refetches and identifies again after logout', () => {
     const clients = makeClients();
     const options = { hostname: 'app.helpin.ai', clients };
     const workspaces = [baseWorkspace];
@@ -316,6 +318,34 @@ describe('app analytics', () => {
     );
 
     expect(clients.usermaven.id).toHaveBeenCalledTimes(2);
+    expect(clients.customerio.identify).toHaveBeenCalledTimes(1);
+    identifyAnalyticsUser({ ...baseUser, full_name: 'New Name' }, options);
+    expect(clients.customerio.identify).toHaveBeenCalledTimes(2);
+    resetAnalytics(options);
+    identifyAnalyticsUser(baseUser, options);
+    expect(clients.customerio.identify).toHaveBeenCalledTimes(3);
+  });
+
+  it('counts each resolved path once and only sends public route templates', () => {
+    const clients = makeClients();
+    const options = { hostname: 'app.helpin.ai', clients };
+    trackAnalyticsPage('/login', '/login', { ...options, hostname: 'stage.helpin.ai' });
+    expect(clients.customerio.page).not.toHaveBeenCalled();
+
+    trackAnalyticsPage('/login', '/login', options);
+    trackAnalyticsPage('/login', '/login', options);
+    trackAnalyticsPage('/join/private-a', '/join/$token', options);
+    trackAnalyticsPage('/join/private-b', '/join/$token', options);
+    trackAnalyticsPage('/login', '/login', options);
+    expect(clients.customerio.page).toHaveBeenCalledTimes(4);
+    expect(clients.customerio.page).toHaveBeenNthCalledWith(2, {
+      path: '/join/$token',
+      url: 'https://app.helpin.ai/join/$token',
+      title: 'Join Workspace',
+      referrer: '',
+      search: '',
+    });
+    expect(clients.usermaven.track).not.toHaveBeenCalled();
   });
 
   it('resends a Usermaven organization identity when meaningful traits change', () => {

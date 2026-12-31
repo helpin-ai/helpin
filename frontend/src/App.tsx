@@ -18,7 +18,7 @@ import { ImpersonationEnded } from '@/components/impersonation/ImpersonationEnde
 import { HelpinIdentitySync } from '@/components/HelpinIdentitySync'
 import { RoutePendingState } from '@/components/layout/RoutePendingState'
 import { AppLoadError } from '@/components/layout/AppLoadError'
-import { identifyAnalyticsUser } from '@/lib/analytics'
+import { identifyAnalyticsUser, trackAnalyticsPage } from '@/lib/analytics'
 import { isCustomerPortalPath } from './appPaths'
 import { routeTree } from './routeTree.gen'
 
@@ -40,6 +40,12 @@ const router = createRouter({
     return null
   },
 })
+
+const unsubscribeAnalytics = router.subscribe('onResolved', ({ toLocation }) => {
+  const route = router.state.matches.at(-1)?.fullPath
+  if (route) trackAnalyticsPage(toLocation.pathname, route)
+})
+if (import.meta.hot) import.meta.hot.dispose(unsubscribeAnalytics)
 
 declare module '@tanstack/react-router' {
   interface Register {
