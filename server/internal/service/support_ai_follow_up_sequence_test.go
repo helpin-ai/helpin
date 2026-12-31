@@ -242,6 +242,7 @@ func TestSupportFollowUpIntentionalHandoffRecordsVisibleEventOnce(t *testing.T) 
 	svc, db, run, episode, decision := setupFollowUpTest(t)
 	decision.Action = "handoff"
 	decision.Reason = "The customer is still waiting for our team to investigate."
+	decision.Overview = &supportNoteOverview{Headline: "Shipment investigation pending", NextStep: "Check with dispatch."}
 	for range 2 {
 		if _, err := svc.Complete(context.Background(), run, episode.ID, decision); err != nil {
 			t.Fatal(err)
@@ -261,7 +262,7 @@ func TestSupportFollowUpIntentionalHandoffRecordsVisibleEventOnce(t *testing.T) 
 	if len(notes) != 1 || !notes[0].IsInternal || notes[0].WidgetVisible() || !strings.Contains(notes[0].Content, "Reason\nFollow-up assessment: "+decision.Reason) {
 		t.Fatalf("missing private handoff brief: %+v", notes)
 	}
-	if card := handoffCardOf(t, &notes[0]); card.Reason == "" || !strings.Contains(notes[0].Metadata, `"support_follow_up_id"`) {
+	if card := handoffCardOf(t, &notes[0]); card.Reason == "" || card.Overview == nil || *card.Overview != *decision.Overview || !strings.Contains(notes[0].Metadata, `"support_follow_up_id"`) {
 		t.Fatalf("follow-up handoff lost its card: %s", notes[0].Metadata)
 	}
 	if notes[0].CreatedAt.UnixMilli() <= events[0].CreatedAt.UnixMilli() {

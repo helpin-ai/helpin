@@ -274,6 +274,15 @@ func TestSupportTeamAvailabilityForRun(t *testing.T) {
 		}
 	})
 
+	t.Run("uses the team note language independently of hours", func(t *testing.T) {
+		got := availabilityFor(t, func(settings *model.SupportInboxSettings) {
+			settings.DefaultAgentLanguage = "fr"
+		})
+		if !strings.Contains(got, "notes in French") || strings.Contains(got, "Team availability") {
+			t.Fatalf("unexpected support context %q", got)
+		}
+	})
+
 	t.Run("describes business hours when they are on", func(t *testing.T) {
 		got := availabilityFor(t, func(settings *model.SupportInboxSettings) {
 			settings.BusinessHoursEnabled = true

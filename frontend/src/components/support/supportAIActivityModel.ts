@@ -2,6 +2,35 @@ import type { SupportMessage } from '@/lib/pmTypes';
 
 export type AIActivity = 'pause' | 'return' | 'handoff';
 
+export interface SupportNoteOverview {
+  headline: string;
+  next_step?: string;
+  warning?: boolean;
+}
+
+function readOverview(value: unknown): SupportNoteOverview | undefined {
+  if (!value || typeof value !== 'object') return;
+  const { headline, next_step, warning } = value as Record<string, unknown>;
+  if (typeof headline !== 'string' || !headline.trim()) return;
+  return {
+    headline: headline.trim(),
+    next_step: typeof next_step === 'string' ? next_step.trim() : undefined,
+    warning: warning === true,
+  };
+}
+
+export function getNoReplyNote(message: SupportMessage) {
+  if (!message.is_internal || message.message_type !== 'note' || message.sender_type !== 'agent' || message.sender_user_id) return null;
+  try {
+    const meta: Record<string, unknown> = JSON.parse(message.metadata || '{}');
+    if (meta?.ai_no_reply !== true || typeof meta.summary !== 'string' || !meta.summary.trim()) return null;
+    const overview = readOverview(meta.overview);
+    return overview ? { overview, summary: meta.summary.trim() } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** One "AI checked" line; source is set only when a tool call backs it. */
 interface SupportHandoffCheck {
   source?: string;
@@ -10,6 +39,7 @@ interface SupportHandoffCheck {
 
 /** Structured AI handoff saved in the note metadata. Empty parts are omitted. */
 export interface SupportHandoffCard {
+  overview?: SupportNoteOverview;
   issue?: string;
   reason: string;
   checked?: SupportHandoffCheck[];
@@ -44,7 +74,8 @@ export function getSupportAIActivity(message: SupportMessage): AIActivity | null
 export function getSupportHandoffCard(message: Pick<SupportMessage, 'metadata'>): SupportHandoffCard | null {
   try {
     const card = JSON.parse(message.metadata || '{}')?.handoff;
-    return card && typeof card.reason === 'string' && card.reason.trim() ? card as SupportHandoffCard : null;
+    return card && typeof card.reason === 'string' && card.reason.trim()
+      ? { ...card, overview: readOverview(card.overview) } : null;
   } catch {
     return null;
   }

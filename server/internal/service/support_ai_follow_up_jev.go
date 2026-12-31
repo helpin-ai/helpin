@@ -74,7 +74,7 @@ func (s *SupportFollowUpService) assessJevFollowUp(ctx context.Context, row mode
 			// claim an inactivity resolution or silently close a conversation.
 			return finishFollowUpRow(tx, e, "skipped", supportJevFollowUpReason(classification), now)
 		case "team_owes_work", "needs_human":
-			sent, err = s.finishHandoff(ctx, tx, conv, e, settings, supportJevFollowUpReason(classification), now)
+			sent, err = s.finishHandoff(ctx, tx, conv, e, settings, supportJevFollowUpReason(classification), nil, now)
 			return err
 		default:
 			handled = false

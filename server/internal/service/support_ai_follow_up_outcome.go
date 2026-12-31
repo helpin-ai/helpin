@@ -18,12 +18,13 @@ import (
 )
 
 type supportFollowUpDecision struct {
-	Action           string   `json:"action"`
-	Reason           string   `json:"reason"`
-	Question         string   `json:"question"`
-	ClosureNotice    string   `json:"closure_notice"`
-	ObligationsClear bool     `json:"obligations_clear"`
-	SourceMessageIDs []string `json:"source_message_ids"`
+	Overview         *supportNoteOverview `json:"overview,omitempty"`
+	Action           string               `json:"action"`
+	Reason           string               `json:"reason"`
+	Question         string               `json:"question"`
+	ClosureNotice    string               `json:"closure_notice"`
+	ObligationsClear bool                 `json:"obligations_clear"`
+	SourceMessageIDs []string             `json:"source_message_ids"`
 }
 
 func validateSupportFollowUpDecision(d supportFollowUpDecision) error {
@@ -105,7 +106,7 @@ func (s *SupportFollowUpService) Complete(ctx context.Context, run *model.AgentR
 		if d.Action == "handoff" {
 			status = "handoff"
 			var err error
-			sent, err = s.finishHandoff(ctx, tx, conv, e, settings, d.Reason, now)
+			sent, err = s.finishHandoff(ctx, tx, conv, e, settings, d.Reason, d.Overview, now)
 			return err
 		}
 		if e.SequenceVersion >= 2 {
@@ -231,7 +232,7 @@ func (s *SupportFollowUpService) handoff(ctx context.Context, tx *gorm.DB, conv 
 }
 
 // finishHandoff applies the existing follow-up handoff and its internal briefing.
-func (s *SupportFollowUpService) finishHandoff(ctx context.Context, tx *gorm.DB, conv *model.SupportConversation, e *model.SupportAIFollowUp, settings model.SupportInboxSettings, reason string, now time.Time) (*model.SupportMessage, error) {
+func (s *SupportFollowUpService) finishHandoff(ctx context.Context, tx *gorm.DB, conv *model.SupportConversation, e *model.SupportAIFollowUp, settings model.SupportInboxSettings, reason string, overview *supportNoteOverview, now time.Time) (*model.SupportMessage, error) {
 	if err := finishFollowUpRow(tx, e, "handoff", reason, now); err != nil {
 		return nil, err
 	}
@@ -243,7 +244,7 @@ func (s *SupportFollowUpService) finishHandoff(ctx context.Context, tx *gorm.DB,
 		return nil, err
 	}
 	// Separate the note from the event at browser timestamp precision too.
-	brief := SupportHandoffBrief{}
+	brief := SupportHandoffBrief{Overview: overview}
 	if check := supportCodeCheckThisTurn(history); check != nil && (conv.AIResumedAt == nil || check.CreatedAt.After(*conv.AIResumedAt)) {
 		brief.codeCheckID = check.ID
 		brief.codeCheckPending = supportCodeCheckCardStatus(check.Metadata) == supportCodeCheckRunning

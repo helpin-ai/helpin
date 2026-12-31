@@ -15,6 +15,7 @@ import (
 
 func TestSupportHandoffTranslationKeepsSourcesAndHeldReply(t *testing.T) {
 	card := supportHandoffCard{
+		Overview:  &supportNoteOverview{Headline: "Acceso bloqueado", NextStep: "Verificar el acceso.", Warning: true},
 		Issue:     "No funciona el inicio de sesión.",
 		Reason:    "AI couldn't find a confirmed answer.",
 		Checked:   []SupportHandoffCheck{{Source: "Help articles", Finding: "Nada sobre el inicio de sesión."}, {Source: "Post logs"}},
@@ -30,13 +31,16 @@ func TestSupportHandoffTranslationKeepsSourcesAndHeldReply(t *testing.T) {
 		if strings.Contains(req.Messages[0].Content, "Hola, prueba") {
 			t.Fatal("sent the customer reply for translation")
 		}
-		return &llm.ChatResponse{Content: `{"language":"fr","issue":"Connexion impossible.","reason":"Pas de réponse confirmée.","checked":["Rien sur la connexion.",""],"open_questions":[],"unavailable_data":[],"help_article_gap":""}`}, nil
+		return &llm.ChatResponse{Content: `{"language":"fr","headline":"Accès bloqué","next_step":"Vérifier l’accès.","issue":"Connexion impossible.","reason":"Pas de réponse confirmée.","checked":["Rien sur la connexion.",""],"open_questions":[],"unavailable_data":[],"help_article_gap":""}`}, nil
 	})
 	got, err := translateSupportHandoffCard(context.Background(), provider, "ws", "note", "fr", card)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []SupportHandoffCheck{{Source: "Help articles", Finding: "Rien sur la connexion."}, {Source: "Post logs"}}
+	if got.Overview == nil || *got.Overview != (supportNoteOverview{Headline: "Accès bloqué", NextStep: "Vérifier l’accès.", Warning: true}) || card.Overview.Headline != "Acceso bloqueado" {
+		t.Fatalf("translated overview = %+v, original = %+v", got.Overview, card.Overview)
+	}
 	if got.Issue != "Connexion impossible." || got.Reason != "Pas de réponse confirmée." || got.HeldReply != card.HeldReply || len(got.Checked) != 2 || got.Checked[0] != want[0] || got.Checked[1] != want[1] {
 		t.Fatalf("card = %+v", got)
 	}

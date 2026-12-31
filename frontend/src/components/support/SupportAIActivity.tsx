@@ -7,6 +7,7 @@ import { useSupportInboxStore } from '@/stores/supportInboxStore';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { formatTimestamp, getAvatarColor, getInitial } from './helpers';
 import { CardList, CardRow, SupportAICard } from './SupportAICardParts';
+import { NoteContext } from './SupportNoteOverview';
 import { cardAction, restoreReplyDraft } from './supportAICardActions';
 
 function handoffSections(content: string) {
@@ -24,18 +25,29 @@ function SupportHandoffCardBody({ card, conversationId, readOnly, renderMarkdown
   const docsGap = card.help_article_gap?.trim() ?? '';
   const applyReply = () => restoreReplyDraft(conversationId, heldReply);
   const askToUpdateDocs = () => askAgentWithDraft(conversationId, `Update our help articles so they cover this: ${docsGap}. Use this conversation, including our reply to the customer, as the source.`);
-  return <div className="text-sm leading-normal [overflow-wrap:anywhere]">
-    {card.issue && <div className="mb-2">{renderMarkdown(card.issue)}</div>}
+  const details = (
     <dl>
       <CardRow label="Reason">{renderMarkdown(card.reason)}</CardRow>
       {checked.length > 0 ? <CardRow label="AI checked">
         <ul className="space-y-1">{checked.map((check, index) => <li key={index}>
           {renderMarkdown([check.source, check.finding].filter(Boolean).join(': '))}
         </li>)}</ul>
-      </CardRow> : card.nothing_checked ? <CardRow label="AI checked">Nothing.</CardRow> : null}
+      </CardRow> : card.nothing_checked && !card.overview ? <CardRow label="AI checked">Nothing.</CardRow> : null}
       {openQuestions.length > 0 && <CardRow label="Open question"><CardList items={openQuestions} renderMarkdown={renderMarkdown} /></CardRow>}
       {unavailable.length > 0 && <CardRow label="Couldn't check"><CardList items={unavailable} renderMarkdown={renderMarkdown} /></CardRow>}
     </dl>
+  );
+  return <div className="text-sm leading-normal [overflow-wrap:anywhere]">
+    {card.overview ? <>
+      <NoteContext overview={card.overview} summary={card.issue} />
+      <details className="mt-2">
+        <summary className="mb-1.5 w-fit cursor-pointer rounded-sm text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">View details</summary>
+        {details}
+      </details>
+    </> : <>
+      {card.issue && <div className="mb-2">{renderMarkdown(card.issue)}</div>}
+      {details}
+    </>}
     {(heldReply || docsGap) && <div className="mt-3">
       <h3 className="mb-1 text-sm font-semibold">Next steps</h3>
       <dl>
@@ -100,7 +112,7 @@ export function SupportAIActivity({ message, activity, teammateName, avatarUrl, 
 
   const card = getSupportHandoffCard(message);
   const sections = card ? null : handoffSections(message.content);
-  return <SupportAICard kind="handoff" title="AI handoff" timestamp={message.created_at} folded={folded} summary={card ? card.issue || card.reason : sections?.issue}>
+  return <SupportAICard kind="handoff" title="AI handoff" timestamp={message.created_at} folded={folded} overview={card?.overview} summary={card ? card.issue || card.reason : sections?.issue}>
     {card ? <SupportHandoffCardBody card={card} conversationId={message.conversation_id} readOnly={readOnly} renderMarkdown={renderMarkdown} /> : sections ? <div className="text-sm leading-normal [overflow-wrap:anywhere]">
       <div className={expanded ? undefined : 'line-clamp-2'}>{renderMarkdown(sections.issue)}</div>
       <details className="mt-2 text-xs text-muted-foreground" onToggle={event => setExpanded(event.currentTarget.open)}>

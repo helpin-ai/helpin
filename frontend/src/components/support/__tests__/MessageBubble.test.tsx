@@ -407,6 +407,62 @@ describe('MessageBubble', () => {
     }
   }
 
+  it('shows a new workspace topic and next step before the supporting evidence', () => {
+    const rendered = renderBubble(handoffCardMessage({
+      overview: { headline: 'Orchard pickup moved', next_step: 'Confirm the delivery window.' },
+      issue: 'The producer requested Friday.',
+      checked: [{ source: 'Dispatch', finding: 'Thursday is on the manifest.' }],
+      reason: 'Scheduling needs approval.',
+    }))
+    try {
+      const card = rendered.container.querySelector('[data-support-ai-handoff]')!
+      expect(card.querySelector('strong')?.textContent).toBe('Orchard pickup moved')
+      expect(card.textContent).toContain('The producer requested Friday.')
+      expect(card.textContent).toContain('Confirm the delivery window.')
+      expect(card.textContent).not.toContain('Team only')
+      const details = card.querySelector('details')!
+      expect(details.open).toBe(false)
+      expect(details.textContent).toContain('Dispatch: Thursday is on the manifest.')
+      expect(details.textContent).not.toContain('Confirm the delivery window.')
+      expect(card.textContent).not.toContain('plain-text copy')
+    } finally { rendered.cleanup() }
+  })
+
+  it('gives a no-reply warning a plain headline without making the evidence clickable', () => {
+    const rendered = renderBubble({
+      ...handoffCardMessage({}), sender_display_name: 'Helpin AI',
+      metadata: JSON.stringify({
+        ai_no_reply: true, reason: 'needs_review',
+        overview: { headline: 'Possible cargo diversion', warning: true },
+        summary: 'The [destination](https://example.test/) changed.',
+      }),
+    })
+    try {
+      const note = rendered.container.querySelector('[data-support-internal-note]')!
+      expect(note.querySelector('strong')?.textContent).toContain('Warning')
+      expect(note.textContent).toContain('Possible cargo diversion')
+      expect(note.textContent).toContain('destination')
+      expect(note.querySelector('a')).toBeNull()
+      expect(note.textContent).not.toContain('Next step')
+      expect(note.textContent).not.toContain('plain-text copy')
+    } finally { rendered.cleanup() }
+  })
+
+  it.each([
+    { sender_type: 'agent' as const, metadata: { ai_no_reply: true, reason: 'automated_message' } },
+    { sender_type: 'agent' as const, metadata: { ai_no_reply: true, overview: { headline: 12 }, summary: 'Untrusted' } },
+    { sender_type: 'user' as const, metadata: { ai_no_reply: true, overview: { headline: 'Untrusted' }, summary: 'Untrusted' } },
+  ])('keeps ordinary and older note text intact %#', ({ sender_type, metadata }) => {
+    const rendered = renderBubble({
+      ...handoffCardMessage({}), sender_type, sender_display_name: 'Author', content: 'Original note', metadata: JSON.stringify(metadata),
+    })
+    try {
+      const note = rendered.container.querySelector('[data-support-internal-note]')!
+      expect(note.textContent).toContain('Original note')
+      expect(note.textContent).not.toContain('Untrusted')
+    } finally { rendered.cleanup() }
+  })
+
   it('shows the structured AI handoff open, each fact once', () => {
     const rendered = renderBubble(handoffCardMessage({
       issue: 'Wants a refund after paying yearly.',

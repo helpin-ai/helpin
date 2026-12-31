@@ -6,7 +6,8 @@ import { firstDisplayNamePart, supportSystemEventDisplayContent } from './suppor
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { ContactAvatarImage } from '@/components/ui/contact-avatar-image';
 import { SupportAIActivity } from './SupportAIActivity';
-import { getSupportAIActivity, getSupportCodeCheck } from './supportAIActivityModel';
+import { getNoReplyNote, getSupportAIActivity, getSupportCodeCheck } from './supportAIActivityModel';
+import { NoteContext, NoteHeadline } from './SupportNoteOverview';
 import { SupportCodeCheckCard } from './SupportCodeCheckCard';
 import { getSupportInvestigationReport, getSupportReplyDraft } from './supportInvestigationReport';
 import { EmailRecovery } from './emailDeliveryHistory';
@@ -980,6 +981,10 @@ export const MessageBubble = memo(function MessageBubble({
   if (isInternal) {
     const investigationReport = getSupportInvestigationReport(message, visibleContent);
     const replyDraft = getSupportReplyDraft(message);
+    const noReply = translatedContent || investigationReport || replyDraft || inboundIdentity.email_unknown_sender ? null : getNoReplyNote(message);
+    const noteTone = noReply?.overview.warning
+      ? 'border-red-200 bg-red-50 dark:border-red-400/30 dark:bg-red-950/30'
+      : 'border-border/40 bg-amber-50 dark:border-amber-400/20 dark:bg-[oklch(0.27_0.055_78)]';
     const suggestedReply = readOnly ? '' : investigationReport?.suggestedReply || replyDraft;
     return (
       <>
@@ -989,18 +994,24 @@ export const MessageBubble = memo(function MessageBubble({
             <MessageActionsMenu alignSide="left" {...noteActions} />
             <Tooltip>
               <TooltipTrigger asChild>
-                <div data-support-internal-note className={`flow-root rounded-2xl border border-border/40 bg-amber-50 px-3.5 py-2 [overflow-wrap:anywhere] dark:border-amber-400/20 dark:bg-[oklch(0.27_0.055_78)] ${isLastInGroup ? 'rounded-br-sm' : ''}`}>
-                  <div className="mb-1.5 flex items-center gap-1.5">
-                    <StickyNote01Icon className="h-3 w-3 text-amber-500 dark:text-amber-400" />
-                    <span className="text-[11px] text-amber-600 dark:text-amber-400">
-                      {inboundIdentity.email_unknown_sender ? 'Team only' : replyDraft ? 'Reply draft' : 'Internal note'}
-                    </span>
-                  </div>
-                  {hasDisplayContent && (
-                    <div className="prose-chat inline text-body text-amber-900 [&>p:last-child]:inline dark:text-amber-200">
-                      <Markdown remarkPlugins={remarkPlugins} rehypePlugins={notePlugins} components={markdownComponents}>{investigationReport?.summary ?? visibleContent}</Markdown>
+                <div data-support-internal-note className={`flow-root rounded-2xl border px-3.5 py-2 [overflow-wrap:anywhere] ${noteTone} ${isLastInGroup ? 'rounded-br-sm' : ''}`}>
+                  {noReply ? <>
+                    <span className="sr-only">Internal note</span>
+                    <NoteHeadline overview={noReply.overview} />
+                    <NoteContext {...noReply} />
+                  </> : <>
+                    <div className="mb-1.5 flex items-center gap-1.5">
+                      <StickyNote01Icon className="h-3 w-3 text-amber-500 dark:text-amber-400" />
+                      <span className="text-[11px] text-amber-600 dark:text-amber-400">
+                        {inboundIdentity.email_unknown_sender ? 'Team only' : replyDraft ? 'Reply draft' : 'Internal note'}
+                      </span>
                     </div>
-                  )}
+                    {hasDisplayContent && (
+                      <div className="prose-chat inline text-body text-amber-900 [&>p:last-child]:inline dark:text-amber-200">
+                        <Markdown remarkPlugins={remarkPlugins} rehypePlugins={notePlugins} components={markdownComponents}>{investigationReport?.summary ?? visibleContent}</Markdown>
+                      </div>
+                    )}
+                  </>}
                   {(suggestedReply || investigationReport?.engineering) && (
                     <div data-support-code-check-actions className="mt-2 space-y-1.5 text-xs text-amber-700 dark:text-amber-300">
                       {suggestedReply && (

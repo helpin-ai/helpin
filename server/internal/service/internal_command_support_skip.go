@@ -17,8 +17,9 @@ import (
 )
 
 type supportSkipReplyInput struct {
-	Reason  string `json:"reason"`
-	Summary string `json:"summary"`
+	Overview *supportNoteOverview `json:"overview"`
+	Reason   string               `json:"reason"`
+	Summary  string               `json:"summary"`
 }
 
 func parseSupportSkipReply(input json.RawMessage) (supportSkipReplyInput, error) {
@@ -27,6 +28,7 @@ func parseSupportSkipReply(input json.RawMessage) (supportSkipReplyInput, error)
 		return req, errCommandInput("invalid no-reply input")
 	}
 	req.Summary = strings.TrimSpace(req.Summary)
+	req.Overview = req.Overview.normalized()
 	switch req.Reason {
 	case "spam", "automated_message", "needs_review":
 	default:
@@ -45,9 +47,10 @@ func (s *InternalCommandService) registerSupportSkipReplyCommand() {
 			CommandName: "support.skip_reply", Alias: "skip_support_reply", Category: "Support",
 			Description: "Finish without contacting the sender. Use spam only for clearly unsolicited spam/phishing with no genuine customer request; automated_message for notifications with no request; needs_review for suspicious mail that a teammate should review silently. Never use this for a genuine inquiry or a customer's report of phishing. Records a short internal reason, marks only clear spam as Spam, hands other mail to the human inbox, and sends no handoff reply. End your turn after success.",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{
-				"reason":  map[string]any{"type": "string", "enum": []string{"spam", "automated_message", "needs_review"}},
-				"summary": map[string]any{"type": "string", "maxLength": 700, "description": "One brief internal sentence explaining why no reply should be sent."},
-			}, "required": []string{"reason", "summary"}, "additionalProperties": false},
+				"reason":   map[string]any{"type": "string", "enum": []string{"spam", "automated_message", "needs_review"}},
+				"overview": commandtools.SupportNoteOverviewSchema(),
+				"summary":  map[string]any{"type": "string", "maxLength": 700, "description": "One short sentence with the strongest evidence or useful detail behind the headline. Omit boilerplate, URLs and routing commentary."},
+			}, "required": []string{"reason", "summary", "overview"}, "additionalProperties": false},
 		}, Execute: s.executeSupportSkipReply,
 	})
 }
@@ -137,14 +140,21 @@ func (s *InternalCommandService) executeSupportSkipReply(ctx context.Context, me
 		if err := tx.Model(&conv).Updates(fields).Error; err != nil {
 			return err
 		}
-		title := "AI skipped reply"
+		title := "AI left for review without replying"
 		if req.Reason == "spam" {
 			title = "AI marked as spam"
-		} else {
-			title = "AI left for review without replying"
 		}
-		noteMetadata, _ := json.Marshal(map[string]any{"ai_no_reply": true, "reason": req.Reason, "source_message_ids": []string{source.ID}})
-		note = &model.SupportMessage{WorkspaceID: meta.WorkspaceID, ConversationID: conversationID, SenderType: "agent", SenderDisplayName: strPtr(helpinAIDisplayName), MessageType: "note", IsInternal: true, Content: title + "\n\n" + req.Summary, Metadata: string(noteMetadata)}
+		content := title + "\n\n" + req.Summary
+		noteFields := map[string]any{"ai_no_reply": true, "reason": req.Reason, "source_message_ids": []string{source.ID}}
+		if req.Overview != nil {
+			content = req.Overview.text(req.Summary)
+			noteFields["overview"], noteFields["summary"] = req.Overview, req.Summary
+		}
+		noteMetadata, err := json.Marshal(noteFields)
+		if err != nil {
+			return err
+		}
+		note = &model.SupportMessage{WorkspaceID: meta.WorkspaceID, ConversationID: conversationID, SenderType: "agent", SenderDisplayName: strPtr(helpinAIDisplayName), MessageType: "note", IsInternal: true, Content: content, Metadata: string(noteMetadata)}
 		if err := repository.NewSupportMessageRepository(tx).Create(ctx, note); err != nil {
 			return err
 		}

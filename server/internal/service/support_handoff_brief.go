@@ -26,10 +26,11 @@ type SupportHandoffBrief struct {
 	InvestigationRequested bool   `json:"-"`
 	CustomerUpdate         string `json:"-"`
 	// Keep widget verification outcomes in the chat even if the visitor disconnects.
-	ChatOnly            bool     `json:"-"`
-	Issue               string   `json:"issue_summary"`
-	AttemptedSteps      []string `json:"attempted_steps"`
-	UnresolvedQuestions []string `json:"unresolved_questions"`
+	ChatOnly            bool                 `json:"-"`
+	Overview            *supportNoteOverview `json:"overview,omitempty"`
+	Issue               string               `json:"issue_summary"`
+	AttemptedSteps      []string             `json:"attempted_steps"`
+	UnresolvedQuestions []string             `json:"unresolved_questions"`
 	// Checked holds findings already tied to the sources the run used.
 	Checked []SupportHandoffCheck `json:"-"`
 	// CheckedKnown is true when the run's tool calls were read, so an empty
@@ -55,6 +56,7 @@ type SupportHandoffCheck struct {
 // supportHandoffCard is the structured AI handoff the inbox renders. Each
 // fact appears once; empty parts are left out rather than filled with fallbacks.
 type supportHandoffCard struct {
+	Overview *supportNoteOverview `json:"overview,omitempty"`
 	// Record whether the linked report was pending at handoff so deliveries and
 	// retries agree on whether its result belongs in a separate update.
 	CodeCheckID            string                `json:"code_check_id,omitempty"`
@@ -136,6 +138,7 @@ func buildSupportHandoffNote(conv *model.SupportConversation, history []model.Su
 		}
 	}
 	card := supportHandoffCard{
+		Overview:    brief.Overview.normalized(),
 		CodeCheckID: brief.codeCheckID, CodeCheckPending: brief.codeCheckPending,
 		Issue:                  briefText(brief.Issue),
 		Reason:                 briefText(brief.ReasonNote),
@@ -160,7 +163,7 @@ func buildSupportHandoffNote(conv *model.SupportConversation, history []model.Su
 	card.NothingChecked = brief.CheckedKnown && len(card.Checked) == 0
 
 	note := supportControlNote(conv, "", renderSupportHandoffContent(card), now)
-	agentAuthored := brief.Issue != "" || len(brief.AttemptedSteps) > 0 || len(brief.Checked) > 0 || len(brief.UnresolvedQuestions) > 0
+	agentAuthored := card.Overview != nil || brief.Issue != "" || len(brief.AttemptedSteps) > 0 || len(brief.Checked) > 0 || len(brief.UnresolvedQuestions) > 0
 	meta, _ := json.Marshal(map[string]any{"ai_handoff_brief": true, "reason": reason, "source_message_ids": refs, "agent_authored": agentAuthored, "handoff": card})
 	note.Metadata = string(meta)
 	return note
@@ -170,14 +173,18 @@ func buildSupportHandoffNote(conv *model.SupportConversation, history []model.Su
 // notifications and clients that predate the structured card.
 func renderSupportHandoffContent(card supportHandoffCard) string {
 	var b strings.Builder
-	b.WriteString("AI handoff")
-	if card.Issue != "" {
-		b.WriteString("\n\n" + card.Issue)
+	if card.Overview != nil {
+		b.WriteString(card.Overview.text(card.Issue))
+	} else {
+		b.WriteString("AI handoff")
+		if card.Issue != "" {
+			b.WriteString("\n\n" + card.Issue)
+		}
 	}
 	b.WriteString("\n\nReason\n" + card.Reason)
 	if lines := supportHandoffCheckLines(card.Checked); lines != "" {
 		b.WriteString("\n\nAI checked\n" + lines)
-	} else if card.NothingChecked {
+	} else if card.NothingChecked && card.Overview == nil {
 		b.WriteString("\n\nAI checked\nNothing.")
 	}
 	if len(card.OpenQuestions) > 0 {

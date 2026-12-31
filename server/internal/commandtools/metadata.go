@@ -131,6 +131,7 @@ var baseRuntimeTools = append(skillManagementTools, []RuntimeToolMetadata{
 	{CommandName: "support.finish_follow_up", Alias: "finish_support_follow_up", Category: "Support", Description: "Complete a scheduled inactivity assessment. Only callable from its assigned follow-up run. The server validates current ownership and message history before sending or handing off.", InputSchema: map[string]any{
 		"type": "object", "properties": map[string]any{
 			"action":             map[string]any{"type": "string", "enum": []string{"follow_up", "handoff", "skip"}},
+			"overview":           SupportNoteOverviewSchema(),
 			"reason":             map[string]any{"type": "string"},
 			"question":           map[string]any{"type": "string"},
 			"closure_notice":     map[string]any{"type": "string", "description": "Separate customer-language SECOND reminder: closing shortly because there was no reply; reply anytime to reopen. Never state a duration, date or deadline. The first question must not mention closing."},

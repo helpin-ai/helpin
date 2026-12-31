@@ -184,12 +184,13 @@ func (s *InternalCommandService) registerSupportReplyCommands() {
 				"type": "object",
 				"properties": map[string]any{
 					"reason":                 map[string]any{"type": "string", "description": "Short machine reason, e.g. customer_requested, out_of_scope, risky_request, cannot_answer."},
+					"overview":               commandtools.SupportNoteOverviewSchema(),
 					"reason_note":            map[string]any{"type": "string", "description": "Optional plain sentence saying why a person is needed, when the reason code alone is vague, e.g. \"Refunds need a teammate's decision.\""},
 					"issue_key":              map[string]any{"type": "string", "description": "Optional stable key for the visitor's issue."},
 					"investigation_kind":     map[string]any{"type": "string", "enum": []string{"suspected_product_bug"}, "description": "Optional background repository investigation after handover, only for suspected product bugs supported by current evidence and workspace skills. Omit for billing, account and how-to requests."},
 					"investigation_question": map[string]any{"type": "string", "maxLength": 700, "description": "Focused code question with observed behavior and repository hints from workspace skills. Requires investigation_kind and a stable issue_key. Technical detail and record IDs belong here, not in the teammate fields. Internal only; do not include credentials. Never wait for this investigation."},
 					"investigation_focus":    map[string]any{"type": "string", "description": "With investigation_kind: what the code check will look at, in plain words the support team understands, e.g. \"How approving a post sets its publishing time\". No code, file names or IDs."},
-					"issue_summary":          map[string]any{"type": "string", "description": "Optional one-line summary for a support teammate, in plain words: what the customer needs and what is going wrong. No record IDs, field names or raw values. The other fields must not repeat it."},
+					"issue_summary":          map[string]any{"type": "string", "description": "One short sentence adding the essential context behind the headline. Omit if the headline is sufficient. No record IDs, field names or raw values. The other fields must not repeat it."},
 					"checked": map[string]any{"type": "array", "maxItems": 5, "description": "What you looked up and what it showed, one point per item, in plain words a support teammate understands. Keep names and dates; leave out record IDs, field names and raw values. Distinguish AI suggestions from customer-confirmed actions and never invent completed actions.", "items": map[string]any{
 						"type": "object",
 						"properties": map[string]any{
@@ -205,7 +206,7 @@ func (s *InternalCommandService) registerSupportReplyCommands() {
 					"customer_update":      map[string]any{"type": "string", "maxLength": 600, "description": "Optional concise answer, documented workaround, or verified account finding for the customer in their language. Cite each fact in claims using exact search_knowledge evidence IDs or read-only MCP tool names. Do not claim or promise a handoff, notification, account change, or future team work. The server validates the full update and includes it with the handoff message in the same operation; an unsafe update is omitted without delaying handoff."},
 					"claims":               supportClaimsSchema("Each fact in customer_update mapped to exact knowledge evidence IDs or MCP tool names. Required with customer_update."),
 				},
-				"required":             []string{"reason"},
+				"required":             []string{"reason", "overview"},
 				"additionalProperties": false,
 			},
 		},
@@ -685,6 +686,7 @@ func (s *InternalCommandService) executeSupportEscalate(ctx context.Context, met
 	var req struct {
 		Reason                string                  `json:"reason"`
 		ReasonNote            string                  `json:"reason_note"`
+		Overview              *supportNoteOverview    `json:"overview"`
 		IssueKey              string                  `json:"issue_key"`
 		IssueSummary          string                  `json:"issue_summary"`
 		InvestigationKind     string                  `json:"investigation_kind"`
@@ -708,6 +710,7 @@ func (s *InternalCommandService) executeSupportEscalate(ctx context.Context, met
 	sourceMessageID := s.supportTurnSourceMessageID(ctx, meta.WorkspaceID, conversationID)
 	var escalationRunID, customerUpdate string
 	brief := SupportHandoffBrief{InvestigationKind: req.InvestigationKind, InvestigationQuestion: req.InvestigationQuestion, InvestigationFocus: req.InvestigationFocus, Issue: req.IssueSummary, AttemptedSteps: req.AttemptedSteps, UnresolvedQuestions: req.UnresolvedQuestions, ReasonNote: req.ReasonNote, UnavailableData: req.UnavailableData}
+	brief.Overview = req.Overview
 	for _, item := range req.Checked {
 		brief.Checked = append(brief.Checked, SupportHandoffCheck{Finding: item.Finding})
 	}
