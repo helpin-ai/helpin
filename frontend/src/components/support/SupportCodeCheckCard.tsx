@@ -71,20 +71,20 @@ export function SupportCodeCheckCard({ message, check, linkedTaskId, readOnly = 
   const hasSteps = Boolean(check.reply || check.docs || check.task || check.investigate);
   let body: ReactNode;
   if (running) {
-    body = <div className="text-sm">
+    body = <div className="text-body">
       <div className="flex items-center gap-2"><Loading03Icon className="h-3.5 w-3.5 shrink-0 animate-spin text-amber-600 motion-reduce:animate-none" />{renderMarkdown(runningText(check))}</div>
       <p className="mt-0.5 pl-[1.375rem] text-xs text-muted-foreground">Details will appear here when done.</p>
     </div>;
   } else if (check.status === 'failed') {
-    body = <div className="text-sm">{renderMarkdown(check.message ?? '')}</div>;
+    body = <div className="text-body">{renderMarkdown(check.message ?? '')}</div>;
   } else {
     body = <div className="text-sm [overflow-wrap:anywhere]">
-      {check.found && <><h3 className="mb-1 text-sm font-semibold">What AI found</h3>{renderMarkdown(check.found)}</>}
+      {check.found && <div className="text-body"><h3 className="sr-only">What AI found</h3>{renderMarkdown(check.found)}</div>}
       {unavailable.length > 0 && <dl className="mt-2"><CardRow label="Couldn't check"><CardList items={unavailable} renderMarkdown={renderMarkdown} /></CardRow></dl>}
       {hasSteps && <div className="mt-3">
         <h3 className="mb-1 text-sm font-semibold">Next steps</h3>
         <dl>
-          {check.reply && <CardRow label="Reply">
+          {check.reply && <CardRow label="Draft reply">
             <div className="line-clamp-2">{renderMarkdown(check.reply)}</div>
             {!readOnly && <button type="button" onClick={() => restoreReplyDraft(conversationId, check.reply ?? '')} className={cardAction}><ArrowTurnBackwardIcon className="h-3.5 w-3.5" />Use this reply</button>}
           </CardRow>}

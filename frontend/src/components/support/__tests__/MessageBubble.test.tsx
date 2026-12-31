@@ -438,14 +438,57 @@ describe('MessageBubble', () => {
       }),
     })
     try {
-      const note = rendered.container.querySelector('[data-support-internal-note]')!
+      const note = rendered.container.querySelector('[data-support-ai-note] section')!
       expect(note.querySelector('strong')?.textContent).toContain('Warning')
       expect(note.textContent).toContain('Possible cargo diversion')
       expect(note.textContent).toContain('destination')
       expect(note.querySelector('a')).toBeNull()
       expect(note.textContent).not.toContain('Next step')
       expect(note.textContent).not.toContain('plain-text copy')
+      expect(note.querySelector('button[aria-label="Message actions"]')).not.toBeNull()
+      expect(rendered.container.querySelectorAll('.ask-agent-avatar')).toHaveLength(1)
+      expect(rendered.container.querySelector('[data-support-ai-handoff]')).toBeNull()
     } finally { rendered.cleanup() }
+  })
+
+  it('keeps the recommended step, supporting evidence and draft separate in a folded handoff', () => {
+    const rendered = renderBubble(handoffCardMessage({
+      overview: { headline: 'Address change needs approval', next_step: 'Confirm the new address.' },
+      issue: 'A new contact requested a change.',
+      reason: 'Only the owner can approve it.',
+      held_reply: 'Please ask the owner to confirm.',
+    }), undefined, { folded: true })
+    try {
+      const card = rendered.container.querySelector<HTMLDetailsElement>('[data-support-ai-handoff] details')!
+      expect(card.open).toBe(false)
+      expect(card.querySelector('summary strong')?.textContent).toBe('Address change needs approval')
+      act(() => { card.open = true })
+      expect(card.textContent?.match(/Next step/g)).toHaveLength(1)
+      expect(card.textContent).toContain('Draft reply')
+      expect(card.querySelector('details')?.textContent).toContain('Only the owner can approve it.')
+      expect(card.querySelector('details')?.textContent).not.toContain('Please ask the owner')
+      expect(findButtonByText(card, 'Use this reply')).not.toBeNull()
+    } finally { rendered.cleanup() }
+  })
+
+  it('shares the thread clock and AI card layout without labeling a teammate note as AI', () => {
+    const content = 'Please check the delivery date.'
+    const base = { ...handoffCardMessage({}), content, metadata: '{}', sender_display_name: 'Dispatch assistant' }
+    const agent = renderBubble({ ...base, sender_agent_id: 'dispatch' })
+    const teammate = renderBubble({ ...base, sender_type: 'user', sender_user_id: 'lee' })
+    const handoff = renderBubble(handoffCardMessage({ reason: 'Please review.' }))
+    const code = renderBubble({ ...codeCheckMessage({ status: 'done', found: 'Confirmed.' }), updated_at: base.created_at })
+    try {
+      expect(teammate.container.querySelector('[data-support-ai-note]')).toBeNull()
+      expect(teammate.container.textContent).toContain('Internal note')
+      expect(agent.container.querySelector('strong')?.textContent).toBe('Dispatch assistant')
+      expect(agent.container.textContent).toContain(content)
+      for (const { container } of [agent, handoff, code]) {
+        expect(container.querySelectorAll('section .ask-agent-avatar')).toHaveLength(1)
+        expect(container.querySelector('section time')?.textContent).toBe(teammate.container.querySelector('time')?.textContent)
+        expect(container.textContent).not.toContain('Team only')
+      }
+    } finally { agent.cleanup(); teammate.cleanup(); handoff.cleanup(); code.cleanup() }
   })
 
   it.each([

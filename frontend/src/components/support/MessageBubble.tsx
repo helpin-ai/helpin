@@ -7,7 +7,8 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { ContactAvatarImage } from '@/components/ui/contact-avatar-image';
 import { SupportAIActivity } from './SupportAIActivity';
 import { getNoReplyNote, getSupportAIActivity, getSupportCodeCheck } from './supportAIActivityModel';
-import { NoteContext, NoteHeadline } from './SupportNoteOverview';
+import { NoteContext } from './SupportNoteOverview';
+import { SupportAICard } from './SupportAICardParts';
 import { SupportCodeCheckCard } from './SupportCodeCheckCard';
 import { getSupportInvestigationReport, getSupportReplyDraft } from './supportInvestigationReport';
 import { EmailRecovery } from './emailDeliveryHistory';
@@ -36,7 +37,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { resolveTeamMemberAvatarSrc } from '@/lib/teamMemberAvatar';
 import type { AIMessageMetadata, SupportForwardedAttribution, SupportLinkPreview, SupportLinkSecurity, SupportMessage, TicketSource } from '@/lib/pmTypes';
 import { EmailBodyRenderer } from './EmailBodyRenderer';
-import { findSupportLinkSecurity, formatMessageTime, formatTimestamp, getInitial, getAvatarColor, getCustomerAvatarSeed, getEffectiveSenderType, HELPIN_AI_DISPLAY_NAME, parseAIMessageMetadata, parseSupportLinkPreviews, parseSupportLinkSecurity, supportMetadataString, type SupportReceiptStatus } from './helpers';
+import { findSupportLinkSecurity, formatMessageTime, formatThreadTime, formatTimestamp, getInitial, getAvatarColor, getCustomerAvatarSeed, getEffectiveSenderType, HELPIN_AI_DISPLAY_NAME, parseAIMessageMetadata, parseSupportLinkPreviews, parseSupportLinkSecurity, supportMetadataString, type SupportReceiptStatus } from './helpers';
 import { getReplyDestination, getReplyEmailSubject, getReplyDeliveryMode, REPLY_DELIVERY_LABELS } from './replyDelivery';
 import { cleanForwardedDisplayContent, hasForwardedHeaderMarker } from './forwardedEmailDisplay';
 import { timeAgo } from '@/lib/utils';
@@ -475,16 +476,13 @@ export const MessageBubble = memo(function MessageBubble({
   const resolvedSenderName = isAI ? HELPIN_AI_DISPLAY_NAME : senderName;
   const showAvatar = isLastInGroup;
   const fullTimestamp = formatTimestamp(message.created_at);
-  const bubbleTime = new Date(message.created_at).toLocaleTimeString(undefined, {
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  });
   const renderBubbleTime = (className = '') => (
     <time
       dateTime={message.created_at}
       title={fullTimestamp}
       className={`select-none whitespace-nowrap text-[10px] leading-4 tabular-nums ${className}`}
     >
-      {bubbleTime}
+      {formatThreadTime(message.created_at)}
     </time>
   );
   const messageSource = message.via_channel ?? source;
@@ -977,78 +975,92 @@ export const MessageBubble = memo(function MessageBubble({
     onDelete: () => {}, onInfo: () => setInfoOpen(true),
   };
 
-  // ── Internal note: team bubble with the same author avatar as replies ──
+  // Keep authoring, attribution and message actions independent of the note layout.
   if (isInternal) {
     const investigationReport = getSupportInvestigationReport(message, visibleContent);
     const replyDraft = getSupportReplyDraft(message);
-    const noReply = translatedContent || investigationReport || replyDraft || inboundIdentity.email_unknown_sender ? null : getNoReplyNote(message);
-    const noteTone = noReply?.overview.warning
-      ? 'border-red-200 bg-red-50 dark:border-red-400/30 dark:bg-red-950/30'
-      : 'border-border/40 bg-amber-50 dark:border-amber-400/20 dark:bg-[oklch(0.27_0.055_78)]';
+    const agentNote = message.message_type === 'note' && (message.sender_type === 'agent' || message.sender_type === 'ai')
+      && !message.sender_user_id && !inboundIdentity.email_unknown_sender;
+    const noteTitle = replyDraft ? 'Reply draft' : investigationReport ? 'Code check' : message.sender_agent_id ? resolvedSenderName : 'Internal note';
+    const noReply = agentNote && !translatedContent && !investigationReport && !replyDraft ? getNoReplyNote(message) : null;
     const suggestedReply = readOnly ? '' : investigationReport?.suggestedReply || replyDraft;
-    return (
-      <>
+    const noteContent = <>
+      {noReply ? <NoteContext {...noReply} /> : hasDisplayContent && (
+        <div className={agentNote ? 'prose-chat text-body' : 'prose-chat inline text-body text-amber-900 [&>p:last-child]:inline dark:text-amber-200'}>
+          <Markdown remarkPlugins={remarkPlugins} rehypePlugins={notePlugins} components={markdownComponents}>{investigationReport?.summary ?? visibleContent}</Markdown>
+        </div>
+      )}
+      {(suggestedReply || investigationReport?.engineering) && (
+        <div data-support-code-check-actions className={`mt-2 space-y-1.5 text-xs ${agentNote ? 'text-muted-foreground' : 'text-amber-700 dark:text-amber-300'}`}>
+          {suggestedReply && (
+            <button type="button" onClick={() => restoreComposerDraft(suggestedReply)} className="block w-fit rounded-sm font-medium text-quiet-accent hover:text-quiet-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              Use suggested reply
+            </button>
+          )}
+          {investigationReport?.engineering && (
+            <details>
+              <summary className="w-fit cursor-pointer rounded-sm font-medium hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Engineering details</summary>
+              <div className={`prose-chat mt-2 text-body ${agentNote ? 'text-foreground' : 'text-amber-900 dark:text-amber-200'}`}>
+                <Markdown remarkPlugins={remarkPlugins} rehypePlugins={NOTE_REHYPE_PLUGINS} components={markdownComponents}>{investigationReport.engineering}</Markdown>
+              </div>
+            </details>
+          )}
+        </div>
+      )}
+      {renderFileAttachments('note', hasDisplayContent ? 'mt-2' : 'mt-1.5')}
+      {renderImageAttachments(hasDisplayContent || fileAttachments.length > 0 ? 'mt-2' : 'mt-1.5')}
+    </>;
+    const attribution = <>
+      {sourceAttribution}
+      {noteEditedAt && <Tooltip><TooltipTrigger asChild><span tabIndex={0}>Edited</span></TooltipTrigger><TooltipContent>Edited {formatTimestamp(noteEditedAt)}</TooltipContent></Tooltip>}
+    </>;
+    return <>
+      {agentNote ? (
+        <MessageActionsContextMenu {...noteActions}>
+          <SupportAICard
+            kind="note"
+            title={noteTitle}
+            timestamp={message.created_at}
+            overview={noReply?.overview}
+            actions={<MessageActionsMenu alignSide="inline" {...noteActions} />}
+            timeHint={<><div className="text-center font-medium">{resolvedSenderName}</div>{tooltipContent}</>}
+          >
+            {noteContent}
+            {(sourceAttribution || noteEditedAt) && <div className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">{attribution}</div>}
+          </SupportAICard>
+        </MessageActionsContextMenu>
+      ) : (
         <div className={`flex min-w-0 max-w-full justify-end ${isConsecutive ? 'mt-1' : 'mt-5'}`}>
           <MessageActionsContextMenu {...noteActions}>
-          <div className={`${bubbleWidthClass} relative group/message`}>
-            <MessageActionsMenu alignSide="left" {...noteActions} />
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <div data-support-internal-note className={`flow-root rounded-2xl border px-3.5 py-2 [overflow-wrap:anywhere] ${noteTone} ${isLastInGroup ? 'rounded-br-sm' : ''}`}>
-                  {noReply ? <>
-                    <span className="sr-only">Internal note</span>
-                    <NoteHeadline overview={noReply.overview} />
-                    <NoteContext {...noReply} />
-                  </> : <>
+            <div className={`${bubbleWidthClass} relative group/message`}>
+              <MessageActionsMenu alignSide="left" {...noteActions} />
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <div data-support-internal-note className={`flow-root rounded-2xl border border-border/40 bg-amber-50 px-3.5 py-2 [overflow-wrap:anywhere] dark:border-amber-400/20 dark:bg-[oklch(0.27_0.055_78)] ${isLastInGroup ? 'rounded-br-sm' : ''}`}>
                     <div className="mb-1.5 flex items-center gap-1.5">
                       <StickyNote01Icon className="h-3 w-3 text-amber-500 dark:text-amber-400" />
                       <span className="text-[11px] text-amber-600 dark:text-amber-400">
                         {inboundIdentity.email_unknown_sender ? 'Team only' : replyDraft ? 'Reply draft' : 'Internal note'}
                       </span>
                     </div>
-                    {hasDisplayContent && (
-                      <div className="prose-chat inline text-body text-amber-900 [&>p:last-child]:inline dark:text-amber-200">
-                        <Markdown remarkPlugins={remarkPlugins} rehypePlugins={notePlugins} components={markdownComponents}>{investigationReport?.summary ?? visibleContent}</Markdown>
-                      </div>
-                    )}
-                  </>}
-                  {(suggestedReply || investigationReport?.engineering) && (
-                    <div data-support-code-check-actions className="mt-2 space-y-1.5 text-xs text-amber-700 dark:text-amber-300">
-                      {suggestedReply && (
-                        <button type="button" onClick={() => restoreComposerDraft(suggestedReply)} className="block w-fit rounded-sm font-medium hover:text-amber-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:text-amber-100">
-                          Use suggested reply
-                        </button>
-                      )}
-                      {investigationReport?.engineering && (
-                        <details>
-                          <summary className="w-fit cursor-pointer rounded-sm font-medium hover:text-amber-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:hover:text-amber-100">Engineering details</summary>
-                          <div className="prose-chat mt-2 text-body text-amber-900 dark:text-amber-200">
-                            <Markdown remarkPlugins={remarkPlugins} rehypePlugins={NOTE_REHYPE_PLUGINS} components={markdownComponents}>{investigationReport.engineering}</Markdown>
-                          </div>
-                        </details>
-                      )}
-                    </div>
-                  )}
-                  {renderFileAttachments('note', hasDisplayContent ? 'mt-2' : 'mt-1.5')}
-                  {renderImageAttachments(hasDisplayContent || fileAttachments.length > 0 ? 'mt-2' : 'mt-1.5')}
-                  <span className="float-right ml-2 mt-1 inline-flex items-center gap-1 text-[10px] text-amber-700/70 dark:text-amber-300/70">
-                    {sourceAttribution}
-                    {noteEditedAt && <><Tooltip><TooltipTrigger asChild><span tabIndex={0}>Edited</span></TooltipTrigger><TooltipContent>Edited {formatTimestamp(noteEditedAt)}</TooltipContent></Tooltip><span>·</span></>}
-                    {renderBubbleTime()}
-                  </span>
-                </div>
-              </TooltipTrigger>
-              <TooltipContent side="top">{inboundIdentity.email_unknown_sender ? "This sender is not a participant. Only your team can see this message; no automatic reply is sent." : tooltipContent}</TooltipContent>
-            </Tooltip>
-          </div>
+                    {noteContent}
+                    <span className="float-right ml-2 mt-1 inline-flex items-center gap-1 text-[10px] text-amber-700/70 dark:text-amber-300/70">
+                      {attribution}
+                      {renderBubbleTime()}
+                    </span>
+                  </div>
+                </TooltipTrigger>
+                <TooltipContent side="top">{inboundIdentity.email_unknown_sender ? "This sender is not a participant. Only your team can see this message; no automatic reply is sent." : tooltipContent}</TooltipContent>
+              </Tooltip>
+            </div>
           </MessageActionsContextMenu>
           <div className="ml-2 flex w-7 shrink-0 flex-col justify-end">
             {showAvatar && avatarEl}
           </div>
         </div>
-        <MessageInfoDialog workspaceId={message.workspace_id} conversationId={message.conversation_id} messageId={message.id} open={infoOpen} onOpenChange={setInfoOpen} />
-      </>
-    );
+      )}
+      <MessageInfoDialog workspaceId={message.workspace_id} conversationId={message.conversation_id} messageId={message.id} open={infoOpen} onOpenChange={setInfoOpen} />
+    </>;
   }
 
   // ── Chat bubble ──

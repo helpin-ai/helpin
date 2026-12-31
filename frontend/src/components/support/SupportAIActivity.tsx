@@ -45,13 +45,13 @@ function SupportHandoffCardBody({ card, conversationId, readOnly, renderMarkdown
         {details}
       </details>
     </> : <>
-      {card.issue && <div className="mb-2">{renderMarkdown(card.issue)}</div>}
+      {card.issue && <div className="mb-2 text-body">{renderMarkdown(card.issue)}</div>}
       {details}
     </>}
     {(heldReply || docsGap) && <div className="mt-3">
-      <h3 className="mb-1 text-sm font-semibold">Next steps</h3>
-      <dl>
-        {heldReply && <CardRow label="Reply">
+      {!card.overview?.next_step && <h3 className="mb-1 text-sm font-semibold">Next steps</h3>}
+      <dl className={card.overview?.next_step ? 'border-t pt-2.5' : undefined}>
+        {heldReply && <CardRow label="Draft reply">
           <div className="line-clamp-2">{renderMarkdown(heldReply)}</div>
           {!readOnly && <button type="button" onClick={applyReply} className={cardAction}><ArrowTurnBackwardIcon className="h-3.5 w-3.5" />Use this reply</button>}
         </CardRow>}
@@ -114,7 +114,7 @@ export function SupportAIActivity({ message, activity, teammateName, avatarUrl, 
   const sections = card ? null : handoffSections(message.content);
   return <SupportAICard kind="handoff" title="AI handoff" timestamp={message.created_at} folded={folded} overview={card?.overview} summary={card ? card.issue || card.reason : sections?.issue}>
     {card ? <SupportHandoffCardBody card={card} conversationId={message.conversation_id} readOnly={readOnly} renderMarkdown={renderMarkdown} /> : sections ? <div className="text-sm leading-normal [overflow-wrap:anywhere]">
-      <div className={expanded ? undefined : 'line-clamp-2'}>{renderMarkdown(sections.issue)}</div>
+      <div className={expanded ? 'text-body' : 'line-clamp-2 text-body'}>{renderMarkdown(sections.issue)}</div>
       <details className="mt-2 text-xs text-muted-foreground" onToggle={event => setExpanded(event.currentTarget.open)}>
         <summary className="w-fit cursor-pointer rounded-sm font-medium hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">View details</summary>
         <dl className="mt-2 space-y-2 text-sm leading-normal text-foreground">
@@ -123,6 +123,6 @@ export function SupportAIActivity({ message, activity, teammateName, avatarUrl, 
           <div><dt className="text-xs font-medium text-muted-foreground">Reason for handoff</dt><dd>{renderMarkdown(sections.reason)}</dd></div>
         </dl>
       </details>
-    </div> : <div className="text-sm leading-normal">{renderMarkdown(message.content)}</div>}
+    </div> : <div className="text-body">{renderMarkdown(message.content)}</div>}
   </SupportAICard>;
 }

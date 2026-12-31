@@ -38,6 +38,13 @@ export function formatMessageTime(dateStr: string): string {
   });
 }
 
+/** Compact, 24-hour timestamp shared by thread bubbles and AI cards. */
+export function formatThreadTime(dateStr: string): string {
+  return new Date(dateStr).toLocaleTimeString(undefined, {
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  });
+}
+
 export function getDayLabel(dateStr: string): string {
   const date = new Date(dateStr);
   const now = new Date();

@@ -101,16 +101,18 @@ function MessageActionItems({
 }
 
 interface MessageActionsMenuProps extends MessageActions {
-  alignSide: 'left' | 'right';
+  alignSide: 'left' | 'right' | 'inline';
 }
 
 export function MessageActionsMenu({ alignSide, ...actions }: MessageActionsMenuProps) {
   const editing = useRef(false);
   return (
-    <div
+    <span
       className={cn(
-        'pointer-events-none absolute bottom-1 z-10 opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100',
-        alignSide === 'left' ? '-left-7' : '-right-7',
+        'pointer-events-none opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100',
+        alignSide === 'inline'
+          ? '-my-px inline-flex shrink-0 [@media(hover:none)]:opacity-100'
+          : ['absolute bottom-1 z-10', alignSide === 'left' ? '-left-7' : '-right-7'],
       )}
     >
       <DropdownMenu>
@@ -126,7 +128,7 @@ export function MessageActionsMenu({ alignSide, ...actions }: MessageActionsMenu
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent
-          align={alignSide === 'left' ? 'end' : 'start'}
+          align={alignSide === 'right' ? 'start' : 'end'}
           side="bottom"
           className="min-w-44"
           onCloseAutoFocus={(event) => {
@@ -142,7 +144,7 @@ export function MessageActionsMenu({ alignSide, ...actions }: MessageActionsMenu
           />
         </DropdownMenuContent>
       </DropdownMenu>
-    </div>
+    </span>
   );
 }
 
