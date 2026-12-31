@@ -8,4 +8,4 @@ export const defaultSupportWidgetHost = "https://client.helpin.ai";
 
 export const APP_ANALYTICS_HOST = 'app.helpin.ai';
 export const USERMAVEN_KEY = 'UMpgKYZLxR';
-export const CUSTOMER_IO_WRITE_KEY = 'a3fced22111b6be05726';
+export const CUSTOMER_IO_WRITE_KEY = 'pk_us_9OOkSpdHrsAwV03mD3mtStRcGCEqGelj_07bOsq';

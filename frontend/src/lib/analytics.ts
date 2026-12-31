@@ -3,6 +3,7 @@ export { APP_ANALYTICS_HOST, USERMAVEN_KEY, CUSTOMER_IO_WRITE_KEY } from '@editi
 import type { UsermavenOptions } from '@usermaven/sdk-js';
 import { isImpersonating } from '@helpin-ai/support-core';
 import { isImpersonationEntry } from './impersonationEntry';
+import { getPageTitle } from './pageTitle';
 import type { OrganizationWithRole, User, Workspace, WorkspaceAccess } from './types';
 
 
@@ -24,6 +25,7 @@ export type AnalyticsClients = {
   };
   customerio: {
     load: (settings: { writeKey: string }) => void;
+    page: (properties: Record<string, string>) => void | Promise<unknown>;
     identify: (userId: string, traits?: AnalyticsTraits) => void | Promise<unknown>;
     group: (groupId: string, traits?: AnalyticsTraits) => void | Promise<unknown>;
     track: (eventName: string, properties?: Record<string, unknown>) => void | Promise<unknown>;
@@ -43,6 +45,8 @@ let defaultSdkPromise: Promise<void> | null = null;
 let pendingUsermavenOptions: UsermavenInitOptions | null = null;
 let pendingCustomerIoSettings: { writeKey: string } | null = null;
 let customerIoLoaded = false;
+const lastCustomerIoPath = new WeakMap<AnalyticsClients['customerio'], string>();
+const customerIoIdentity = new WeakMap<AnalyticsClients['customerio'], string>();
 const usermavenIdentityFingerprints = new WeakMap<AnalyticsClients['usermaven'], Map<string, string>>();
 
 function identifyUsermavenWhenChanged(
@@ -80,13 +84,24 @@ function ensureDefaultSdkClients() {
 
       if (!defaultCustomerIoClient) {
         const client = new customerIoSdk.AnalyticsBrowser();
+        // Override the SDK's raw URL, referrer and document title on every event.
+        // Session restoration can identify a user before the first route resolves.
+        let page = customerIoPageProperties('/');
         defaultCustomerIoClient = {
           load: (settings) => {
-            client.load(settings);
+            client.load(settings, {
+              globalAnalyticsKey: 'cioanalytics',
+              initialPageview: false,
+              integrations: { 'Customer.io In-App Plugin': { anonymousInApp: false } },
+            });
           },
-          identify: (userId, traits) => client.identify(userId, traits),
-          group: (groupId, traits) => client.group(groupId, traits),
-          track: (eventName, properties) => client.track(eventName, properties),
+          page: (properties) => {
+            page = properties;
+            return client.page(page, { context: { page } });
+          },
+          identify: (userId, traits) => client.identify(userId, traits, { context: { page } }),
+          group: (groupId, traits) => client.group(groupId, traits, { context: { page } }),
+          track: (eventName, properties) => client.track(eventName, properties, { context: { page } }),
           reset: () => client.reset(),
         };
       }
@@ -123,6 +138,9 @@ const defaultClients: AnalyticsClients = {
     load(settings) {
       pendingCustomerIoSettings = settings;
       void ensureDefaultSdkClients();
+    },
+    page(properties) {
+      void ensureDefaultSdkClients().then(() => defaultCustomerIoClient?.page(properties));
     },
     identify(userId, traits) {
       void ensureDefaultSdkClients().then(() => defaultCustomerIoClient?.identify(userId, traits));
@@ -390,6 +408,9 @@ export function identifyAnalyticsUser(
   const traits = buildAnalyticsUserTraits(user, organization);
   const clients = clientsFor(options);
   identifyUsermavenWhenChanged(clients.usermaven, `user:${user.id}`, traits);
+  const fingerprint = JSON.stringify(traits);
+  if (customerIoIdentity.get(clients.customerio) === fingerprint) return;
+  customerIoIdentity.set(clients.customerio, fingerprint);
   void clients.customerio.identify(user.id, traits);
 }
 
@@ -423,6 +444,25 @@ export function identifyAnalyticsOrganization(
   }
 }
 
+function customerIoPageProperties(route: string): Record<string, string> {
+  return {
+    path: route,
+    url: `https://${APP_ANALYTICS_HOST}${route}`,
+    title: getPageTitle(route),
+    referrer: '',
+    search: '',
+  };
+}
+
+export function trackAnalyticsPage(pathname: string, route: string, options?: AnalyticsOptions) {
+  if (!shouldEnableAppAnalytics(hostFor(options))) return;
+  const { customerio } = clientsFor(options);
+  // Count visits to different records, but send only the route template.
+  if (lastCustomerIoPath.get(customerio) === pathname) return;
+  lastCustomerIoPath.set(customerio, pathname);
+  void customerio.page(customerIoPageProperties(route));
+}
+
 export function trackAnalyticsEvent(
   eventName: string,
   properties?: Record<string, unknown>,
@@ -440,6 +480,8 @@ export function resetAnalytics(options?: AnalyticsOptions) {
   if (!shouldEnableAppAnalytics(hostFor(options))) return;
   const clients = clientsFor(options);
   usermavenIdentityFingerprints.delete(clients.usermaven);
+  customerIoIdentity.delete(clients.customerio);
+  lastCustomerIoPath.delete(clients.customerio);
   void clients.usermaven.reset();
   clients.customerio.reset();
 }

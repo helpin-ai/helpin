@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import Script from 'next/script';
 import { SITE_URL } from '@/lib/metadata';
+import { CustomerIoAnalytics } from './CustomerIoAnalytics';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -49,32 +50,7 @@ export default function RootLayout({
           window.usermaven = window.usermaven || function(){ (window.usermavenQ = window.usermavenQ || []).push(arguments); };
         `}</Script>
 
-        {/* Customer.io */}
-        <Script id="cio-tracker" strategy="afterInteractive">{`
-          !function(){
-            var i,o,a=window.analytics=window.analytics||[];
-            if(!a.initialize)if(a.invoked)window.console&&console.error&&console.error("Customer.io snippet included twice.");
-            else{
-              a.invoked=!0;
-              a.methods=["trackSubmit","trackClick","trackLink","trackForm","pageview","identify","reset","group","track","ready","alias","debug","page","once","off","on","addSourceMiddleware","addIntegrationMiddleware","setAnonymousId","addDestinationMiddleware"];
-              a.factory=function(i){return function(){var o=Array.prototype.slice.call(arguments);return o.unshift(i),a.push(o),a}};
-              for(i=0;i<a.methods.length;i++)o=a.methods[i],a[o]=a.factory(o);
-              a.load=function(i,o){
-                var n,t=document.createElement("script");
-                t.type="text/javascript";
-                t.async=!0;
-                t.src="https://cdp.customer.io/v1/analytics-js/snippet/"+i+"/analytics.min.js";
-                n=document.getElementsByTagName("script")[0];
-                n.parentNode.insertBefore(t,n);
-                a._writeKey=i;
-                a._loadOptions=o;
-              };
-              a.SNIPPET_VERSION="4.15.3";
-              a.load("a3fced22111b6be05726");
-              a.page();
-            }
-          }();
-        `}</Script>
+        <CustomerIoAnalytics />
       </body>
     </html>
   );
