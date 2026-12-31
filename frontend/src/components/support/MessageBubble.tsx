@@ -8,7 +8,7 @@ import { ContactAvatarImage } from '@/components/ui/contact-avatar-image';
 import { SupportAIActivity } from './SupportAIActivity';
 import { getNoReplyNote, getSupportAIActivity, getSupportCodeCheck } from './supportAIActivityModel';
 import { NoteContext } from './SupportNoteOverview';
-import { SupportAICard } from './SupportAICardParts';
+import { CopyDraftReplyButton, SupportAICard } from './SupportAICardParts';
 import { SupportCodeCheckCard } from './SupportCodeCheckCard';
 import { getSupportInvestigationReport, getSupportReplyDraft } from './supportInvestigationReport';
 import { EmailRecovery } from './emailDeliveryHistory';
@@ -983,7 +983,7 @@ export const MessageBubble = memo(function MessageBubble({
       && !message.sender_user_id && !inboundIdentity.email_unknown_sender;
     const noteTitle = replyDraft ? 'Reply draft' : investigationReport ? 'Code check' : message.sender_agent_id ? resolvedSenderName : 'Internal note';
     const noReply = agentNote && !translatedContent && !investigationReport && !replyDraft ? getNoReplyNote(message) : null;
-    const suggestedReply = readOnly ? '' : investigationReport?.suggestedReply || replyDraft;
+    const suggestedReply = investigationReport?.suggestedReply || replyDraft;
     const noteContent = <>
       {noReply ? <NoteContext {...noReply} /> : hasDisplayContent && (
         <div className={agentNote ? 'prose-chat text-body' : 'prose-chat inline text-body text-amber-900 [&>p:last-child]:inline dark:text-amber-200'}>
@@ -993,9 +993,12 @@ export const MessageBubble = memo(function MessageBubble({
       {(suggestedReply || investigationReport?.engineering) && (
         <div data-support-code-check-actions className={`mt-2 space-y-1.5 text-xs ${agentNote ? 'text-muted-foreground' : 'text-amber-700 dark:text-amber-300'}`}>
           {suggestedReply && (
-            <button type="button" onClick={() => restoreComposerDraft(suggestedReply)} className="block w-fit rounded-sm font-medium text-quiet-accent hover:text-quiet-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              Use suggested reply
-            </button>
+            <div className="flex items-center gap-1.5">
+              {!readOnly && <button type="button" onClick={() => restoreComposerDraft(suggestedReply)} className="w-fit rounded-sm font-medium text-quiet-accent hover:text-quiet-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                Use suggested reply
+              </button>}
+              <CopyDraftReplyButton draft={suggestedReply} />
+            </div>
           )}
           {investigationReport?.engineering && (
             <details>

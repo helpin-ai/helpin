@@ -2,14 +2,14 @@ import { useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { AskAgentAvatar } from '@/components/agents/AskAgentAvatar';
-import { ArrowTurnBackwardIcon, ClipboardIcon, Link01Icon, Loading03Icon } from '@/lib/icons';
+import { ClipboardIcon, Link01Icon, Loading03Icon } from '@/lib/icons';
 import type { SupportMessage } from '@/lib/pmTypes';
 import { queryKeys } from '@/lib/queryKeys';
 import { unwrap } from '@/lib/queryUtils';
 import { supportService } from '@/lib/services/supportService';
 import { useSupportInboxStore } from '@/stores/supportInboxStore';
-import { CardList, CardRow, SupportAICard } from './SupportAICardParts';
-import { CREATE_SUPPORT_TASK_EVENT, cardAction, restoreReplyDraft } from './supportAICardActions';
+import { CardList, CardRow, DraftReplyRow, SupportAICard } from './SupportAICardParts';
+import { CREATE_SUPPORT_TASK_EVENT, cardAction } from './supportAICardActions';
 import type { SupportCodeCheck, SupportCodeCheckTask } from './supportAIActivityModel';
 
 function TaskStep({ task, workspaceId, conversationId, linkedTaskId, readOnly, renderMarkdown }: {
@@ -68,7 +68,8 @@ export function SupportCodeCheckCard({ message, check, linkedTaskId, readOnly = 
   const conversationId = message.conversation_id;
   const running = check.status === 'running';
   const unavailable = check.unavailable_data ?? [];
-  const hasSteps = Boolean(check.reply || check.docs || check.task || check.investigate);
+  const draft = typeof check.reply === 'string' && check.reply.trim() ? check.reply : undefined;
+  const hasSteps = Boolean(draft || check.docs || check.task || check.investigate);
   let body: ReactNode;
   if (running) {
     body = <div className="text-body">
@@ -84,10 +85,7 @@ export function SupportCodeCheckCard({ message, check, linkedTaskId, readOnly = 
       {hasSteps && <div className="mt-3">
         <h3 className="mb-1 text-sm font-semibold">Next steps</h3>
         <dl>
-          {check.reply && <CardRow label="Draft reply">
-            <div className="line-clamp-2">{renderMarkdown(check.reply)}</div>
-            {!readOnly && <button type="button" onClick={() => restoreReplyDraft(conversationId, check.reply ?? '')} className={cardAction}><ArrowTurnBackwardIcon className="h-3.5 w-3.5" />Use this reply</button>}
-          </CardRow>}
+          {draft && <DraftReplyRow draft={draft} conversationId={conversationId} readOnly={readOnly} renderMarkdown={renderMarkdown} />}
           {check.docs && <CardRow label="Docs">
             {renderMarkdown(check.docs)}
             {!readOnly && <button type="button" onClick={() => askAgentWithDraft(conversationId, `Update our help articles so they cover this: ${check.docs}. Use this conversation and the code check findings as the source.`)} className={cardAction}><AskAgentAvatar plateStyle="solid" radius={50} className="h-3.5 w-3.5 shrink-0" />Ask Agent to update docs</button>}

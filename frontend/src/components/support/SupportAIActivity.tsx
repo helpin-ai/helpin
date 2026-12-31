@@ -2,13 +2,12 @@ import { AskAgentAvatar } from '@/components/agents/AskAgentAvatar';
 import { useState, type ReactNode } from 'react';
 import { getSupportHandoffCard, type AIActivity, type SupportHandoffCard } from './supportAIActivityModel';
 import type { SupportMessage } from '@/lib/pmTypes';
-import { ArrowTurnBackwardIcon } from '@/lib/icons';
 import { useSupportInboxStore } from '@/stores/supportInboxStore';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { formatTimestamp, getAvatarColor, getInitial } from './helpers';
-import { CardList, CardRow, SupportAICard } from './SupportAICardParts';
+import { CardList, CardRow, DraftReplyRow, SupportAICard } from './SupportAICardParts';
 import { NoteContext } from './SupportNoteOverview';
-import { cardAction, restoreReplyDraft } from './supportAICardActions';
+import { cardAction } from './supportAICardActions';
 
 function handoffSections(content: string) {
   const match = content.match(/^AI handoff\n\nIssue\n([\s\S]*?)\n\nAlready tried \/ suggested\n([\s\S]*?)\n\nStill unresolved\n([\s\S]*?)\n\nReason for handoff\n([\s\S]*)$/);
@@ -23,7 +22,6 @@ function SupportHandoffCardBody({ card, conversationId, readOnly, renderMarkdown
   const unavailable = card.unavailable_data ?? [];
   const heldReply = card.held_reply?.trim() ?? '';
   const docsGap = card.help_article_gap?.trim() ?? '';
-  const applyReply = () => restoreReplyDraft(conversationId, heldReply);
   const askToUpdateDocs = () => askAgentWithDraft(conversationId, `Update our help articles so they cover this: ${docsGap}. Use this conversation, including our reply to the customer, as the source.`);
   const details = (
     <dl>
@@ -51,10 +49,7 @@ function SupportHandoffCardBody({ card, conversationId, readOnly, renderMarkdown
     {(heldReply || docsGap) && <div className="mt-3">
       {!card.overview?.next_step && <h3 className="mb-1 text-sm font-semibold">Next steps</h3>}
       <dl className={card.overview?.next_step ? 'border-t pt-2.5' : undefined}>
-        {heldReply && <CardRow label="Draft reply">
-          <div className="line-clamp-2">{renderMarkdown(heldReply)}</div>
-          {!readOnly && <button type="button" onClick={applyReply} className={cardAction}><ArrowTurnBackwardIcon className="h-3.5 w-3.5" />Use this reply</button>}
-        </CardRow>}
+        {heldReply && <DraftReplyRow draft={heldReply} conversationId={conversationId} readOnly={readOnly} renderMarkdown={renderMarkdown} />}
         {docsGap && <CardRow label="Docs">
           {renderMarkdown(docsGap)}
           {!readOnly && <button type="button" onClick={askToUpdateDocs} className={cardAction}><AskAgentAvatar plateStyle="solid" radius={50} className="h-3.5 w-3.5 shrink-0" />Ask Agent to update docs</button>}
