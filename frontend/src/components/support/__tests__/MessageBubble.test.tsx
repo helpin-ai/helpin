@@ -467,6 +467,7 @@ describe('MessageBubble', () => {
       expect(card.textContent).toContain('Draft reply')
       expect(card.querySelector('details')?.textContent).toContain('Only the owner can approve it.')
       expect(card.querySelector('details')?.textContent).not.toContain('Please ask the owner')
+      expect(card.querySelectorAll('button')).toHaveLength(1)
       expect(findButtonByText(card, 'Use this reply')).not.toBeNull()
     } finally { rendered.cleanup() }
   })
@@ -572,42 +573,10 @@ describe('MessageBubble', () => {
     }
   }
 
-  const draft = 'Hi there,\n\nWe checked **both** orders.\n\nYour updated receipt is attached.'
-  it.each([
-    ['handoff', handoffCardMessage({ reason: 'Confirm the amount.', held_reply: draft })],
-    ['code check', codeCheckMessage({ status: 'done', found: 'Private findings.', reply: draft })],
-    ['saved reply', {
-      ...handoffCardMessage({}), sender_type: 'user' as const, message_type: 'reply' as const,
-      metadata: JSON.stringify({ reply_draft: true, suggested_reply: draft }),
-    }],
-    ['legacy investigation', {
-      ...handoffCardMessage({}), metadata: JSON.stringify({ report_format: 'support_v1', suggested_reply: draft }),
-    }],
-  ] as const)('copies only the full %s draft without restoring it into the composer', async (_, message) => {
-    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
-    const writeText = vi.fn().mockResolvedValue(undefined)
-    const restore = vi.fn()
-    const rendered = renderBubble(message)
-    try {
-      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
-      window.addEventListener('support:restore-draft', restore)
-      const button = rendered.container.querySelector<HTMLButtonElement>('button[aria-label="Copy draft reply"]')!
-      await act(async () => button.click())
-      expect(writeText).toHaveBeenCalledExactlyOnceWith(draft)
-      expect(restore).not.toHaveBeenCalled()
-      expect(button.getAttribute('aria-label')).toBe('Draft reply copied')
-    } finally {
-      window.removeEventListener('support:restore-draft', restore)
-      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
-      else Reflect.deleteProperty(navigator, 'clipboard')
-      rendered.cleanup()
-    }
-  })
-
   it('omits draft actions for a blank reply', () => {
     const rendered = renderBubble(codeCheckMessage({ status: 'done', found: 'Checked.', reply: '   ' }))
     try {
-      expect(rendered.container.querySelector('[aria-label="Copy draft reply"]')).toBeNull()
+      expect(findButtonByText(rendered.container, 'Use this reply')).toBeNull()
       expect(rendered.container.textContent).not.toContain('Draft reply')
     } finally { rendered.cleanup() }
   })
@@ -713,13 +682,12 @@ describe('MessageBubble', () => {
     } finally { rendered.cleanup() }
   })
 
-  it('keeps copying available while hiding composer and docs actions in read-only views', () => {
+  it('shows the draft without actions in read-only views', () => {
     const rendered = renderBubble(handoffCardMessage({ reason: 'x', held_reply: 'Hi', help_article_gap: 'Exports' }), undefined, { readOnly: true })
     try {
       expect(rendered.container.textContent).toContain('Next steps')
-      expect(rendered.container.querySelector('button[aria-label="Copy draft reply"]')).not.toBeNull()
-      expect(findButtonByText(rendered.container, 'Use this reply')).toBeNull()
-      expect(findButtonByText(rendered.container, 'Ask Agent to update docs')).toBeNull()
+      expect(rendered.container.textContent).toContain('Hi')
+      expect(rendered.container.querySelector('[data-support-ai-handoff] button')).toBeNull()
     } finally { rendered.cleanup() }
   })
 

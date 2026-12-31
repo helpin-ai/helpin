@@ -1,13 +1,9 @@
-import { useEffect, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { toast } from 'sonner';
 import { AskAgentAvatar } from '@/components/agents/AskAgentAvatar';
-import { QuietIconAction } from '@/components/design-system/quiet';
-import { QuickTooltip } from '@/components/ui/quick-tooltip';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { useCopyToClipboard } from '@/hooks/useCopyToClipboard';
-import { ArrowRight01Icon, ArrowTurnBackwardIcon, CheckmarkCircle02Icon, Copy01Icon } from '@/lib/icons';
+import { ArrowRight01Icon, ArrowTurnBackwardIcon } from '@/lib/icons';
 import { formatThreadTime, formatTimestamp } from './helpers';
 import { cardAction, restoreReplyDraft } from './supportAICardActions';
 import type { SupportNoteOverview } from './supportAIActivityModel';
@@ -28,19 +24,6 @@ export function CardRow({ label, children }: { label: string; children: ReactNod
   </div>;
 }
 
-export function CopyDraftReplyButton({ draft }: { draft: string }) {
-  const { copy, copied, error } = useCopyToClipboard();
-  useEffect(() => {
-    if (error) toast.error('Could not copy the draft reply.');
-  }, [error]);
-  const label = copied ? 'Draft reply copied' : 'Copy draft reply';
-  return <QuickTooltip label={label}>
-    <QuietIconAction type="button" aria-label={label} onClick={() => copy(draft)} className="size-6 shrink-0 p-1">
-      {copied ? <CheckmarkCircle02Icon className="size-3.5 text-quiet-positive" /> : <Copy01Icon className="size-3.5" />}
-    </QuietIconAction>
-  </QuickTooltip>;
-}
-
 export function DraftReplyRow({ draft, conversationId, readOnly, renderMarkdown }: {
   draft: string;
   conversationId: string;
@@ -48,10 +31,7 @@ export function DraftReplyRow({ draft, conversationId, readOnly, renderMarkdown 
   renderMarkdown: (text: string) => ReactNode;
 }) {
   return <CardRow label="Draft reply">
-    <div className="flex items-start gap-2">
-      <div className="line-clamp-2 min-w-0 flex-1">{renderMarkdown(draft)}</div>
-      <CopyDraftReplyButton draft={draft} />
-    </div>
+    <div className="line-clamp-2">{renderMarkdown(draft)}</div>
     {!readOnly && <button type="button" onClick={() => restoreReplyDraft(conversationId, draft)} className={cardAction}>
       <ArrowTurnBackwardIcon className="size-3.5" />Use this reply
     </button>}
