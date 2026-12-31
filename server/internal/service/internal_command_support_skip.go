@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/helpin-ai/helpin/server/internal/agentcontract"
 	"github.com/helpin-ai/helpin/server/internal/commandtools"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
@@ -45,7 +46,7 @@ func (s *InternalCommandService) registerSupportSkipReplyCommand() {
 		Name: "support.skip_reply", Module: "support", Mutating: true, SupportedTargetTypes: supportCommandTargetTypes,
 		Tool: &commandtools.RuntimeToolMetadata{
 			CommandName: "support.skip_reply", Alias: "skip_support_reply", Category: "Support",
-			Description: "Finish without contacting the sender. Use spam only for clearly unsolicited spam/phishing with no genuine customer request; automated_message for notifications with no request; needs_review for suspicious mail that a teammate should review silently. Never use this for a genuine inquiry or a customer's report of phishing. Records a short internal reason, marks only clear spam as Spam, hands other mail to the human inbox, and sends no handoff reply. End your turn after success.",
+			Description: "Finish without contacting the sender. Records an internal note and routes all non-spam decisions to the human inbox. End your turn after success.\n" + agentcontract.SupportNoReplyPolicy,
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{
 				"reason":   map[string]any{"type": "string", "enum": []string{"spam", "automated_message", "needs_review"}},
 				"overview": commandtools.SupportNoteOverviewSchema(),

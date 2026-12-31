@@ -987,6 +987,50 @@ func TestEnsureSupportRuntimeDeliveryContractReplacesPreviousRules(t *testing.T)
 	}
 }
 
+func TestSupportNoReplyPolicyReplacesBlanketReviewRule(t *testing.T) {
+	previous, err := supportRulesHistory.ReadFile("support_rules_history/2026-12-23-email-verification.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const oldRule = "For suspicious email, use skip_support_reply with needs_review"
+	if !strings.Contains(string(previous), oldRule) {
+		t.Fatal("expected a saved version with the blanket review rule")
+	}
+	const intro, tail = "Use plain language.", "Check the dispatch guide."
+	saved := intro + "\n\n" + string(previous) + "\n" + tail
+	for name, prompt := range map[string]string{
+		"default": echoSystemPrompt,
+		"custom":  intro,
+		"saved":   saved,
+		"mixed":   saved + "\n\n" + supportRequiredRules,
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := EnsureSupportRuntimeDeliveryContract(model.AgentPresetSupportAgent, prompt)
+			if strings.Contains(got, oldRule) || strings.Count(got, SupportNoReplyPolicy) != 1 || strings.Count(got, "## Required support rules") != 1 {
+				t.Fatal("expected one current no-reply policy without blanket review")
+			}
+			for _, rule := range []string{
+				`reason="spam" when the message itself is clearly spam, phishing`,
+				`reason="needs_review" only for suspicious mail where the evidence is inconclusive`,
+				`reason="automated_message" for legitimate notifications`,
+				"A customer reporting phishing", "Never open suspicious links",
+			} {
+				if !strings.Contains(got, rule) {
+					t.Errorf("missing guidance %q", rule)
+				}
+			}
+			for _, text := range []string{intro, tail} {
+				if strings.Contains(prompt, text) && !strings.Contains(got, text) {
+					t.Errorf("lost workspace instruction %q", text)
+				}
+			}
+			if EnsureSupportRuntimeDeliveryContract(model.AgentPresetSupportAgent, got) != got {
+				t.Fatal("repeated launch changed the policy")
+			}
+		})
+	}
+}
+
 func TestSupportSavedRulesGetNeutralGreetingAndIncidentChecks(t *testing.T) {
 	old, err := supportRulesHistory.ReadFile("support_rules_history/2026-11-16.md")
 	if err != nil {

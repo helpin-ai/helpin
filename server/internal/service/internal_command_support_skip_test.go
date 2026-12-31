@@ -3,11 +3,21 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
+	"github.com/helpin-ai/helpin/server/internal/agentcontract"
 	"github.com/helpin-ai/helpin/server/internal/model"
 	"github.com/helpin-ai/helpin/server/internal/repository"
 )
+
+func TestSkipSupportReplyUsesEchoPolicy(t *testing.T) {
+	commands := NewInternalCommandService(nil, nil, nil, nil, nil, nil, nil, nil)
+	def, ok := commands.Definition("support.skip_reply")
+	if !ok || def.Tool == nil || !strings.Contains(def.Tool.Description, agentcontract.SupportNoReplyPolicy) {
+		t.Fatal("skip_support_reply must include Echo's no-reply policy")
+	}
+}
 
 func TestSkipSupportReplySettlesWithoutPublicMessage(t *testing.T) {
 	for _, reason := range []string{"spam", "automated_message", "needs_review"} {
